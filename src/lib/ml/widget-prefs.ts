@@ -10,6 +10,7 @@ export const WIDGET_ACCENTS = ["#13a7c9", "#5fe3a1", "#3483fa", "#e879f9", "#f5c
 
 export const WIDGET_BADGES = {
   yesterday: "Ayer", week: "7 días", month: "Mes", questions: "Preguntas", claims: "Reclamos", no_stock: "Sin stock",
+  visits_today: "Visitas hoy", visits_yesterday: "Visitas ayer", visits_week: "Visitas 7 días",
 } as const;
 export type WidgetBadge = keyof typeof WIDGET_BADGES;
 
@@ -20,6 +21,7 @@ export type WidgetPrefs = {
   hero: "today" | "week" | "month";   // número grande
   chart: boolean;                       // gráfico de 7 días (mediano y grande)
   badges: WidgetBadge[];                // cajitas (hasta 3 en mediano, 6 en grande)
+  visitsDays: boolean;                  // visitas de cada uno de los últimos 7 días (en el mediano reemplaza al gráfico)
   lastSale: boolean;                    // última venta (grande)
   privacy: boolean;                     // ocultar los montos
   refresh: 15 | 30 | 60;                // cada cuántos minutos pide datos nuevos (el iPhone decide el momento exacto)
@@ -27,7 +29,7 @@ export type WidgetPrefs = {
 };
 export const WIDGET_DEFAULTS: WidgetPrefs = {
   theme: "negro", accent: "#13a7c9", title: "MERCADO LIBRE", hero: "today", chart: true,
-  badges: ["yesterday", "week", "month", "questions", "claims", "no_stock"], lastSale: true, privacy: false, refresh: 15, open: "stats",
+  badges: ["yesterday", "week", "month", "questions", "claims", "no_stock"], visitsDays: true, lastSale: true, privacy: false, refresh: 15, open: "stats",
 };
 
 export function widgetPrefs(v: unknown): WidgetPrefs {
@@ -39,13 +41,14 @@ export function widgetPrefs(v: unknown): WidgetPrefs {
   p.badges = (Array.isArray(p.badges) ? p.badges : []).filter((b, i, a) => b in WIDGET_BADGES && a.indexOf(b) === i).slice(0, 6) as WidgetBadge[];
   if (![15, 30, 60].includes(Number(p.refresh))) p.refresh = 15;
   if (!(p.open in WIDGET_OPEN)) p.open = "stats";
-  p.chart = !!p.chart; p.lastSale = !!p.lastSale; p.privacy = !!p.privacy;
+  p.chart = !!p.chart; p.visitsDays = !!p.visitsDays; p.lastSale = !!p.lastSale; p.privacy = !!p.privacy;
   return p;
 }
 
 /** Datos que devuelve el sistema para el widget. */
 export type WidgetData = {
   today: { n: number; amount: number }; yesterday: { n: number; amount: number }; week: { n: number; amount: number }; month: { n: number; amount: number };
-  prev_month_same: number; daily: { d: string; amount: number }[]; last_sale: { title: string; amount: number; at: string } | null;
+  prev_month_same: number; daily: { d: string; amount: number; visits?: number | null }[];
+  visits?: { today: number | null; yesterday: number | null; week: number | null; ok: boolean }; last_sale: { title: string; amount: number; at: string } | null;
   questions: number; claims: number; no_stock: number; active: number; updated_at: string;
 };

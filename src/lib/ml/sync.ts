@@ -150,6 +150,10 @@ export async function syncListings(ml: Ml, store: Store, opts: { force?: boolean
   const dv = daily.filter((d) => d.visits !== undefined), dn = daily.filter((d) => d.visits === undefined);
   await upsert(store, "ml_item_daily", dv);
   await upsert(store, "ml_item_daily", dn);
+  // visitas totales de la cuenta por día (incluye hoy, parcial): una sola consulta
+  const vis = await ml.get<{ results?: { date: string; total: number }[] }>(`/users/${ml.userId}/items_visits/time_window?last=30&unit=day&ending=${today}`).catch(() => null);
+  if (vis?.ok && vis.data.results?.length)
+    await upsert(store, "ml_visits_daily", vis.data.results.map((r) => ({ day: r.date.slice(0, 10), visits: Number(r.total ?? 0), updated_at: new Date().toISOString() })));
   return { items: items.length, metrics: heavy, sales: sales.length };
 }
 

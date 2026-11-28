@@ -27,6 +27,8 @@ function money(v) {
   if (v >= 1e4) return "$" + Math.round(v / 1e3).toLocaleString("es-AR") + " mil";
   return "$" + Math.round(v).toLocaleString("es-AR");
 }
+const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
+function num(v) { return v === null || v === undefined ? "—" : Math.round(v).toLocaleString("es-AR"); }
 function ago(iso) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 60) return "hace " + m + " min";
@@ -74,6 +76,7 @@ try {
     const b = stack.addStack(); b.layoutVertically(); b.backgroundColor = CARD; b.cornerRadius = 8; b.setPadding(5, 8, 5, 8);
     text(b, label, 9, MUTED); text(b, value, 14, color || FG, true);
   };
+  const V = d.visits || {};
   const vs = d.prev_month_same ? (d.month.amount - d.prev_month_same) / d.prev_month_same * 100 : null;
   const BADGES = {
     yesterday: () => ["Ayer", money(d.yesterday.amount)],
@@ -82,6 +85,21 @@ try {
     questions: () => ["Preguntas", String(d.questions), d.questions ? AMBER : null],
     claims: () => ["Reclamos", String(d.claims), d.claims ? RED : null],
     no_stock: () => ["Sin stock", d.no_stock + "/" + d.active, d.no_stock ? RED : null],
+    visits_today: () => ["Visitas hoy", num(V.today)],
+    visits_yesterday: () => ["Visitas ayer", num(V.yesterday)],
+    visits_week: () => ["Visitas 7 días", num(V.week)],
+  };
+  const visitsStrip = () => {
+    if (size === "large") { text(w, "Visitas por día", 9, MUTED); w.addSpacer(2); }
+    const row = w.addStack(); row.backgroundColor = CARD; row.cornerRadius = 8;
+    if (size === "large") row.setPadding(4, 4, 4, 4); else row.setPadding(2, 4, 2, 4);
+    d.daily.forEach((x, i) => {
+      const last = i === d.daily.length - 1;
+      const c = row.addStack(); c.layoutVertically(); c.centerAlignContent();
+      const top = c.addStack(); top.addSpacer(); text(top, last ? "HOY" : DAYS[new Date(x.d + "T12:00:00Z").getUTCDay()], 8, last ? ACC : MUTED); top.addSpacer();
+      const bot = c.addStack(); bot.addSpacer(); text(bot, num(x.visits), 12, last ? ACC : FG, true); bot.addSpacer();
+      if (!last) row.addSpacer();
+    });
   };
   const HERO = { today: ["Hoy", d.today], week: ["Últimos 7 días", d.week], month: ["Este mes", d.month] };
   const badges = (P.badges || ["yesterday", "week", "month"]).filter((b) => BADGES[b]);
@@ -107,14 +125,15 @@ try {
     const b = badges.find((x) => x !== P.hero) || "month";
     const v = BADGES[b]();
     text(w, v[0] + " " + v[1], 12, FG, true);
-    text(w, alerts.join(" · ") || "Todo al día", 10, alerts.length ? AMBER : MUTED);
+    text(w, alerts.join(" · ") || (P.visitsDays !== false && V.today != null ? "Visitas hoy " + num(V.today) : "Todo al día"), 10, alerts.length ? AMBER : MUTED);
   } else {
-    if (P.chart !== false) {
+    if (P.chart !== false && !(size === "medium" && P.visitsDays !== false)) {
       w.addSpacer(6);
       const img = w.addImage(spark(d.daily.map((x) => Number(x.amount)), 600, size === "large" ? 110 : 70));
       img.resizable = true; img.imageSize = new Size(size === "large" ? 300 : 290, size === "large" ? 55 : 32);
     }
-    w.addSpacer(6);
+    if (P.visitsDays !== false) { w.addSpacer(size === "large" ? 6 : 5); visitsStrip(); }
+    w.addSpacer(P.visitsDays !== false && size === "medium" ? 5 : 6);
     const max = size === "large" ? 6 : 3;
     const list = badges.slice(0, max);
     for (let i = 0; i < list.length; i += 3) {
@@ -127,7 +146,7 @@ try {
       text(w, "Última venta · " + ago(d.last_sale.at), 10, MUTED);
       text(w, d.last_sale.title, 12, FG, true);
       text(w, money(d.last_sale.amount), 12, GREEN);
-    } else if (size !== "large" && P.chart === false && !list.some((b) => ["questions", "claims", "no_stock"].includes(b))) {
+    } else if (size !== "large" && P.chart === false && P.visitsDays === false && !list.some((b) => ["questions", "claims", "no_stock"].includes(b))) {
       w.addSpacer(4);
       text(w, alerts.join(" · ") || (d.last_sale ? "Última venta " + ago(d.last_sale.at) : "Todo al día"), 10, alerts.length ? AMBER : MUTED);
     }

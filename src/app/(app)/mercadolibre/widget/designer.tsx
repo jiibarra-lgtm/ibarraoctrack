@@ -11,6 +11,8 @@ import { saveWidgetPrefs } from "./actions";
 type Size = "small" | "medium" | "large";
 const DIM: Record<Size, [number, number]> = { small: [170, 170], medium: [364, 170], large: [364, 382] };
 
+const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
+
 function ago(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 60) return `hace ${m} min`;
@@ -27,6 +29,17 @@ export function WidgetPreview({ d, p, size }: { d: WidgetData; p: WidgetPrefs; s
     if (v >= 1e4) return `$${Math.round(v / 1e3).toLocaleString("es-AR")} mil`;
     return `$${Math.round(v).toLocaleString("es-AR")}`;
   };
+  const num = (v: number | null | undefined) => (v === null || v === undefined ? "—" : Math.round(v).toLocaleString("es-AR"));
+  const strip = (
+    <div className="grid grid-cols-7" style={{ marginTop: size === "large" ? 6 : 5, background: th.card, borderRadius: 8, padding: size === "large" ? "4px 2px" : "2px 2px" }}>
+      {d.daily.map((x, i) => (
+        <div key={x.d} className="min-w-0 text-center">
+          <div style={{ fontSize: 8, color: i === d.daily.length - 1 ? p.accent : th.muted }}>{i === d.daily.length - 1 ? "HOY" : DAYS[new Date(`${x.d}T12:00:00Z`).getUTCDay()]}</div>
+          <b style={{ fontSize: 12, color: i === d.daily.length - 1 ? p.accent : th.fg }} className="block truncate">{num(x.visits)}</b>
+        </div>
+      ))}
+    </div>
+  );
   const vs = d.prev_month_same ? ((d.month.amount - d.prev_month_same) / d.prev_month_same) * 100 : null;
   const badge = (b: WidgetBadge): [string, string, string | null] => {
     switch (b) {
@@ -36,6 +49,9 @@ export function WidgetPreview({ d, p, size }: { d: WidgetData; p: WidgetPrefs; s
       case "questions": return ["Preguntas", String(d.questions), d.questions ? "#d97706" : null];
       case "claims": return ["Reclamos", String(d.claims), d.claims ? "#ef4444" : null];
       case "no_stock": return ["Sin stock", `${d.no_stock}/${d.active}`, d.no_stock ? "#ef4444" : null];
+      case "visits_today": return ["Visitas hoy", num(d.visits?.today), null];
+      case "visits_yesterday": return ["Visitas ayer", num(d.visits?.yesterday), null];
+      case "visits_week": return ["Visitas 7 días", num(d.visits?.week), null];
     }
   };
   const hero = { today: ["Hoy", d.today], week: ["Últimos 7 días", d.week], month: ["Este mes", d.month] }[p.hero] as [string, { n: number; amount: number }];
@@ -64,18 +80,20 @@ export function WidgetPreview({ d, p, size }: { d: WidgetData; p: WidgetPrefs; s
         return (
           <div style={{ marginTop: 6 }}>
             <b style={{ fontSize: 12 }} className="block truncate">{b[0]} {b[1]}</b>
-            <span style={{ fontSize: 10, color: alerts.length ? "#d97706" : th.muted }} className="block truncate">{alerts.join(" · ") || "Todo al día"}</span>
+            <span style={{ fontSize: 10, color: alerts.length ? "#d97706" : th.muted }} className="block truncate">{alerts.join(" · ") || (p.visitsDays && d.visits?.today !== null && d.visits?.today !== undefined ? `Visitas hoy ${num(d.visits.today)}` : "Todo al día")}</span>
           </div>
         );
       })() : (
         <>
-          {p.chart && (
+          {p.chart && !(size === "medium" && p.visitsDays) && (
             <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ marginTop: 6, width: "100%", height: H }} preserveAspectRatio="none">
               <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={p.accent} fillOpacity={0.25} />
               <path d={line} fill="none" stroke={p.accent} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
             </svg>
           )}
-          <div className="grid grid-cols-3 gap-1.5" style={{ marginTop: 6 }}>
+          {p.visitsDays && size === "large" && <div style={{ fontSize: 9, color: th.muted, marginTop: 6, marginBottom: -4 }}>Visitas por día</div>}
+          {p.visitsDays && strip}
+          <div className="grid grid-cols-3 gap-1.5" style={{ marginTop: size === "medium" && p.visitsDays ? 5 : 6 }}>
             {list.map((b) => {
               const v = badge(b);
               return (
@@ -93,7 +111,7 @@ export function WidgetPreview({ d, p, size }: { d: WidgetData; p: WidgetPrefs; s
               <span style={{ fontSize: 12, color: "#16a34a" }}>{money(d.last_sale.amount)}</span>
             </div>
           )}
-          {size !== "large" && !p.chart && !list.some((b) => ["questions", "claims", "no_stock"].includes(b)) && (
+          {size !== "large" && !p.chart && !p.visitsDays && !list.some((b) => ["questions", "claims", "no_stock"].includes(b)) && (
             <span style={{ fontSize: 10, color: alerts.length ? "#d97706" : th.muted, marginTop: 4 }} className="block truncate">{alerts.join(" · ") || (d.last_sale ? `Última venta ${ago(d.last_sale.at)}` : "Todo al día")}</span>
           )}
         </>
@@ -174,6 +192,7 @@ export function WidgetDesigner({ data, initial, canEdit }: { data: WidgetData; i
           <Row label="Más">
             <div className="space-y-2 text-sm">
               <label className="flex items-center gap-2.5"><input type="checkbox" checked={p.chart} onChange={(e) => set("chart", e.target.checked)} className="size-4 accent-white" />Gráfico de los últimos 7 días</label>
+              <label className="flex items-center gap-2.5"><input type="checkbox" checked={p.visitsDays} onChange={(e) => set("visitsDays", e.target.checked)} className="size-4 accent-white" />Visitas de cada día (últimos 7; en el mediano va en lugar del gráfico)</label>
               <label className="flex items-center gap-2.5"><input type="checkbox" checked={p.lastSale} onChange={(e) => set("lastSale", e.target.checked)} className="size-4 accent-white" />Última venta (grande)</label>
               <label className="flex items-center gap-2.5"><input type="checkbox" checked={p.privacy} onChange={(e) => set("privacy", e.target.checked)} className="size-4 accent-white" />{p.privacy ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} Ocultar los montos (modo privado)</label>
             </div>

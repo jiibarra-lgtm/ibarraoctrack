@@ -35,3 +35,17 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 revoke all on function public.biz_daily(uuid, date, date) from public, anon;
 grant execute on function public.biz_daily(uuid, date, date) to authenticated;
+
+create or replace function public.biz_top_products(p_org uuid, p_from date, p_to date, p_limit int default 8)
+returns table (name text, code text, amount numeric, qty numeric, orders integer)
+language sql stable security invoker set search_path = '' as $$
+  select coalesce(max(pr.description), min(i.description_original)) name, coalesce(i.bac_code, left(i.description_original, 60)) code,
+         sum(i.total_amount) amount, sum(i.quantity) qty, count(distinct i.purchase_order_id)::int orders
+    from public.purchase_order_items i
+    join public.purchase_orders p on p.id = i.purchase_order_id
+    left join public.products pr on pr.id = i.product_id
+   where p.org_id = p_org and p.currency = 'ARS' and p.status not in ('anulada', 'borrador') and p.issue_date between p_from and p_to
+   group by 2 order by 3 desc limit p_limit;
+$$;
+revoke all on function public.biz_top_products(uuid, date, date, int) from public, anon;
+grant execute on function public.biz_top_products(uuid, date, date, int) to authenticated;

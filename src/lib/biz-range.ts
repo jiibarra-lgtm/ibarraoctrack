@@ -48,19 +48,9 @@ export async function loadBizRange(sb: SupabaseClient, org: string, r: BizRange)
   }
   const topCustomers = [...custMap.values()].sort((a, b) => b.amount - a.amount).slice(0, 8);
 
-  let topProducts: { name: string; amount: number; qty: number; orders: number }[] = [];
-  if (poList.length) {
-    const { data: items } = await sb.from("purchase_order_items").select("purchase_order_id, bac_code, description_original, quantity, total_amount, products(name)")
-      .in("purchase_order_id", poList.map((p) => p.id)).limit(20000);
-    const pm = new Map<string, { name: string; amount: number; qty: number; ocs: Set<string> }>();
-    for (const it of (items ?? []) as unknown as { purchase_order_id: string; bac_code: string | null; description_original: string; quantity: string; total_amount: string; products: { name: string } | null }[]) {
-      const name = it.products?.name ?? shortName(it.description_original);
-      const k = it.products?.name ?? it.bac_code ?? name;
-      const g = pm.get(k) ?? { name, amount: 0, qty: 0, ocs: new Set<string>() };
-      g.amount += Number(it.total_amount ?? 0); g.qty += Number(it.quantity ?? 0); g.ocs.add(it.purchase_order_id); pm.set(k, g);
-    }
-    topProducts = [...pm.values()].sort((a, b) => b.amount - a.amount).slice(0, 8).map((g) => ({ name: g.name, amount: g.amount, qty: g.qty, orders: g.ocs.size }));
-  }
+  const { data: tp } = await sb.rpc("biz_top_products", { p_org: org, p_from: r.start, p_to: r.end, p_limit: 8 });
+  const topProducts = ((tp ?? []) as { name: string; amount: string; qty: string; orders: number }[])
+    .map((g) => ({ name: shortName(g.name), amount: Number(g.amount), qty: Number(g.qty), orders: Number(g.orders) }));
 
   return {
     rows, prevRows, topCustomers, topProducts,

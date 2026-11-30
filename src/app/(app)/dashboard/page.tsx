@@ -11,7 +11,9 @@ import { sum } from "@/lib/money";
 import type { PoStatus } from "@/lib/po/schema";
 import { BizBoard, type BizDay } from "@/components/stats/biz-board";
 import { loadBizRange, rangeFromParams } from "@/lib/biz-range";
-import { loadToday, MoneyCard, TodayCard } from "./today";
+import { loadToday, TodayCard } from "./today";
+import { Bento } from "@/components/dashboard/bento";
+import { monthLabel } from "./month-stages";
 import { loadBreakEven } from "@/lib/break-even";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +28,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const today = todayISO();
   const r = rangeFromParams(sp, today);
 
+  const mStart = `${today.slice(0, 7)}-01`;
+  const d14 = new Date(Date.parse(`${today}T00:00:00Z`) - 13 * 864e5).toISOString().slice(0, 10);
+  const [month, last14, bacMiss, board] = await Promise.all([
+    s.supabase.rpc("biz_daily", { p_org: org, p_from: mStart, p_to: today }),
+    s.supabase.rpc("biz_daily", { p_org: org, p_from: d14, p_to: today }),
+    s.supabase.from("oc_missing_docs").select("bac_number", { count: "exact", head: true }).eq("org_id", org).eq("in_bac", true),
+    s.supabase.from("delivery_board").select("place").eq("org_id", org).eq("status", "pendiente").order("position").limit(200),
+  ]);
   const [biz, recent, openInv, alerts, be, count] = await Promise.all([
     loadBizRange(s.supabase, org, r),
     s.supabase.from("purchase_orders_overview").select("id, bac_number, display_number, customer_name, issue_date, status, currency, total_amount, net_amount")
@@ -51,6 +61,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   );
 
   const t = biz.total;
+  type D = { d: string; awarded: number; orders: number; sales_net: number; sales_costed: number; est_profit: number; invoiced: number; collected: number };
+  const mRows = (month.data ?? []) as D[], l14 = (last14.data ?? []) as D[];
+  const msum = (k: keyof D) => mRows.reduce((a, x) => a + Number(x[k] ?? 0), 0);
+  const places = [...new Set(((board.data ?? []) as { place: string }[]).map((b) => b.place.replace(/^(H\.|Hospital|Htal\.?)\s*(Gral\.\s*Agudos\s*)?(Dr\.\s*)?/i, "").trim()))];
+  const bento = {
+    tasks: todayData.tasks,
+    goal: { sold: be.sold, needed: be.needed, pct: be.pct, fixed: be.fixed },
+    margin: msum("sales_costed") > 0 ? (msum("est_profit") / msum("sales_costed")) * 100 : null,
+    coverage: msum("sales_net") > 0 ? msum("sales_costed") / msum("sales_net") : 1,
+    invoiced: msum("invoiced"), collected: msum("collected"), receivable, overdue,
+    balance: todayData.money.balance, inWeek: todayData.money.inWeek,
+    today: Number(l14.at(-1)?.awarded ?? 0), yesterday: Number(l14.at(-2)?.awarded ?? 0), todayN: Number(l14.at(-1)?.orders ?? 0),
+    spark: l14.map((x) => Number(x.awarded)),
+    bacPending: bacMiss.count ?? 0, toCarry: (board.data ?? []).length, carryPlaces: places,
+    monthLabel: monthLabel(today.slice(0, 7)),
+  };
   const funnel = [
     { label: "Adjudicado", icon: Stamp, v: t.awarded, href: "/ordenes", hint: `${t.orders} órdenes` },
     { label: "Entregado", icon: PackageCheck, v: t.delivered, href: "/entregas", hint: `${t.deliveries} entregas` },
@@ -74,11 +100,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       />
 
       <div className="flex flex-col gap-6">
-        {/* 1 · Lo que hay que hacer y la plata disponible */}
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <TodayCard tasks={todayData.tasks} />
-          <MoneyCard m={todayData.money} be={be} receivable={receivable} overdue={overdue} />
-        </div>
+        {/* 1 · Tablero tipo bento: plata, meta del mes, lo urgente y accesos */}
+        <Bento d={bento} />
 
         {/* 2 · Los números del período, como Stats de Mercado Libre */}
         <BizBoard title="Cómo viene el negocio" start={r.start} end={r.end} today={today} prevLabel={r.prevLabel} rows={biz.rows as BizDay[]} prevRows={biz.prevRows as BizDay[]}
@@ -100,6 +123,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <p className="mt-3 text-xs text-fg-subtle">Cada barra cuenta lo que pasó en estas fechas: lo entregado o cobrado puede ser de órdenes de meses anteriores.</p>
           </div>
         </BizBoard>
+
+        {/* Todo lo pendiente, en lista */}
+        <details className="group">
+          <summary className="cursor-pointer list-none rounded-[20px] border border-white/[.08] bg-white/[.04] px-5 py-3 text-sm font-medium hover:bg-white/[.06]">
+            Ver todo lo pendiente en lista ({todayData.tasks.length}) <span className="text-fg-subtle group-open:hidden">▾</span>
+          </summary>
+          <div className="mt-3"><TodayCard tasks={todayData.tasks} /></div>
+        </details>
 
         {/* 3 · Quién compra y qué se vende */}
         <div className="grid gap-5 lg:grid-cols-2">

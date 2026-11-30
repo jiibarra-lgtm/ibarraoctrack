@@ -10,7 +10,7 @@ import { CostCell } from "./cost-cell";
 import { SupplierCostPicker } from "@/components/supplier-cost-picker";
 import { sourceLabels } from "@/lib/cost-sources";
 
-export const metadata: Metadata = { title: "Ganancia del mes" };
+export const metadata: Metadata = { title: "Costos por renglón" };
 
 type ItemRow = {
   purchase_order_item_id: string; purchase_order_id: string; line_number: number; description_original: string;
@@ -63,8 +63,8 @@ export default async function MonthProfitPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader
-        title="Ganancia del mes"
-        description="Lo adjudicado en el mes (por fecha de autorización), sin IVA, contra tu costo. Cargá el costo unitario sin IVA y se recalcula."
+        title="Costos por renglón"
+        description="Cada renglón adjudicado en el mes con lo que vendiste (sin IVA) y lo que te cuesta. Cargá tu costo unitario sin IVA en los que están en amarillo y la ganancia se calcula sola."
         actions={
           <div className="flex items-center gap-1">
             <Link href={q({ mes: shiftMonth(ym, -1) })} className="grid size-8 place-items-center rounded-full hover:bg-surface-2" aria-label="Mes anterior"><ChevronLeft className="size-4" /></Link>

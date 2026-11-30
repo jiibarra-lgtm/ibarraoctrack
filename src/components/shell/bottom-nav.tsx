@@ -9,7 +9,7 @@ const ITEMS = [
   { href: "/ordenes", label: "Órdenes", icon: FileText },
   { href: "/ordenes/importar", label: "Importar", icon: Plus, main: true },
   { href: "/entregas", label: "Entregas", icon: Truck },
-  { href: "/analitica/mes", label: "Ganancia", icon: TrendingUp },
+  { href: "/analitica", label: "Ganancias", icon: TrendingUp },
 ];
 
 /** Barra inferior tipo app (sólo celular). */

@@ -96,12 +96,11 @@ export const NAV: NavGroup[] = [
     label: "Análisis",
     items: [
       {
-        href: "/analitica/mes", label: "Ganancias", icon: TrendingUp, simple: true,
+        href: "/analitica", label: "Ganancias", icon: TrendingUp, simple: true,
         tabs: [
-          { href: "/analitica/mes", label: "Ganancia del mes", simple: true },
-          { href: "/analitica", label: "Analítica" },
-          { href: "/analitica/12-meses", label: "Últimos 12 meses" },
-          { href: "/analitica/ranking", label: "Ranking" },
+          { href: "/analitica", label: "Resumen", simple: true },
+          { href: "/analitica/mes", label: "Costos por renglón", simple: true },
+          { href: "/analitica/ranking", label: "Ranking de órdenes" },
           { href: "/simulador", label: "Simulador" },
           { href: "/reportes", label: "Reportes" },
         ],

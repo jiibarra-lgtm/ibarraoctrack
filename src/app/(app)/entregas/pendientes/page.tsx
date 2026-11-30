@@ -46,8 +46,8 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Entregas pendientes"
-        description="Lo que hay que llevar y lo que ya se llevó. Cada tarjeta se vincula sola con su OC por el número."
+      <PageHeader title="Para llevar"
+        description="Tu lista de entregas: qué hay que llevar a cada lugar. Tildá cuando lo llevaste. Si la tarjeta tiene el número de OC, se vincula sola con la orden."
         actions={edit && <NewItemButton />} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

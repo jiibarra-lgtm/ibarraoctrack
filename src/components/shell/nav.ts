@@ -30,12 +30,11 @@ export const NAV: NavGroup[] = [
       {
         href: "/entregas/pendientes", label: "Entregas", icon: Truck, simple: true,
         tabs: [
-          { href: "/entregas/pendientes", label: "Pendientes", simple: true },
-          { href: "/entregas", label: "Estado por OC", simple: true },
-          { href: "/remitos", label: "Remitos" },
-          { href: "/remitos/escanear", label: "Escanear" },
-          { href: "/remitos/qr", label: "QR de remitos" },
-          { href: "/entregas/remito", label: "Leer remito" },
+          { href: "/entregas/pendientes", label: "Para llevar", simple: true },
+          { href: "/entregas", label: "Por orden de compra", simple: true },
+          { href: "/remitos", label: "Remitos", simple: true },
+          { href: "/remitos/escanear", label: "Confirmar entrega", simple: true },
+          { href: "/remitos/firmar", label: "Foto del firmado" },
           { href: "/entregas/flete", label: "Costo de flete" },
         ],
       },

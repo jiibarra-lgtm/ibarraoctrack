@@ -75,7 +75,7 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="Estado de entregas por OC" description="Qué falta llevar, qué está atrasado y qué ya se entregó, con cada orden de compra." />
+      <PageHeader title="Entregas por orden de compra" description="Cada orden con cuánto ya entregaste, qué falta y cuáles están atrasadas." />
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <Stat icon={ListTodo} label="Para llevar" value={String(toCarry)} sub="en Entregas pendientes" href="/entregas/pendientes" />

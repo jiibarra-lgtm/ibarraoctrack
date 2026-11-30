@@ -27,15 +27,13 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
       {(["emitir", "historial"] as const).map((k) => (
         <Link key={k} href={k === "emitir" ? "/remitos" : "/remitos?v=historial"}
           className={cn("rounded-full px-4 py-1.5 text-sm font-medium", view === k ? "bg-surface-solid text-brand shadow-sm" : "text-fg-muted hover:text-fg")}>
-          {k === "emitir" ? "Emitir remito" : "Historial"}
+          {k === "emitir" ? "Hacer un remito" : "Remitos hechos"}
         </Link>
       ))}
-      <Link href="/remitos/escanear" className="rounded-full px-4 py-1.5 text-sm font-medium text-fg-muted hover:text-fg">Escanear</Link>
-      <Link href="/remitos/firmar" className="rounded-full px-4 py-1.5 text-sm font-medium text-fg-muted hover:text-fg">Foto firmados</Link>
-      <Link href="/remitos/qr" className="rounded-full px-4 py-1.5 text-sm font-medium text-fg-muted hover:text-fg">QR</Link>
     </div>
   );
-  const header = <PageHeader title="Remitos" description="Emití remitos para hospitales y clientes. Cada uno queda numerado y registrado con destinatario, fecha, hora, productos y todo su recorrido: impresiones, entrega, copia firmada o anulación." />;
+  const header = <PageHeader title="Remitos" description="1) Hacés el remito y lo imprimís · 2) Lo llevás con la mercadería · 3) Cuando lo firman, escaneás el código de barras (Confirmar entrega) o le sacás una foto."
+    actions={<Link href="/remitos/qr" className="text-sm text-fg-muted hover:text-fg">Qué muestra el QR →</Link>} />;
 
   if (view === "emitir") {
     if (!writable) return <>{header}{tabs}<Card className="p-6 text-sm text-fg-muted">Tu rol no permite emitir remitos.</Card></>;

@@ -153,3 +153,14 @@ export async function attachSignedRemito(input: z.input<typeof Signed>): Promise
   if (r.purchase_order_id) revalidatePath(`/ordenes/${r.purchase_order_id}`);
   return { ok: true };
 }
+
+/** Lee un listado pegado (con IA si está disponible) y devuelve los renglones, el lugar y la OC que encuentre. */
+export async function readPastedList(text: string, placeNames: string[]) {
+  const s = await requireOrg();
+  if (!canEmit(s.org.role)) return { ok: false as const, error: "Tu rol no permite emitir remitos." };
+  const t = String(text ?? "").slice(0, 8000);
+  if (!t.trim()) return { ok: false as const, error: "Pegá el listado primero." };
+  const { readListWithAi } = await import("@/lib/remito-ai");
+  const r = await readListWithAi(t, (placeNames ?? []).slice(0, 500).map(String));
+  return { ok: true as const, ...r };
+}

@@ -3,7 +3,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import QRCode from "qrcode";
-import { FileText, Link2, Loader2, Plus, Save, Search, Trash2, X } from "lucide-react";
+import { ClipboardPaste, FileText, Link2, Loader2, Plus, Save, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
 import { RemitoSheet } from "@/components/remito/remito-sheet";
@@ -13,7 +13,8 @@ import { formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
 
 const num = (v: string) => Number(parseArNumber(v) ?? 0);
-import { emitRemito, findOrderForRemito, searchProducts, type OrderForRemito } from "./actions";
+import { emitRemito, findOrderForRemito, readPastedList, searchProducts, type OrderForRemito } from "./actions";
+import { matchPlace } from "@/lib/remito-list";
 
 export type PlaceOption = { key: string; name: string; address: string | null; cuit: string | null; iva: string | null; place_id?: string; customer_id?: string };
 type Row = { key: string; description: string; quantity: string; detail: string; price: string; purchase_order_item_id?: string; product_id?: string; line?: number; max?: string };
@@ -45,6 +46,28 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
   const [pct, setPct] = React.useState("");
   const [qr, setQr] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [paste, setPaste] = React.useState<string | null>(null);
+  const [reading, setReading] = React.useState(false);
+
+  // Listado pegado → renglones (y lugar / OC si aparecen)
+  const readList = async (text: string) => {
+    if (!text.trim()) return;
+    setReading(true);
+    const r = await readPastedList(text, places.map((p) => p.name));
+    setReading(false);
+    if (!r.ok) { toast.error(r.error); return; }
+    if (!r.items.length) { toast.error("No encontré productos en el texto"); return; }
+    setRows((cur) => [...cur.filter((x) => x.description.trim()), ...r.items.map((i) => ({ key: uid(), description: i.description, quantity: i.quantity, detail: i.detail, price: "" }))]);
+    if (r.place && !rec.name.trim()) {
+      const hit = matchPlace(r.place, places.map((p) => p.name));
+      const p = hit ? places.find((x) => x.name === hit) : null;
+      if (p) choose(p.key); else setRec((x) => ({ ...x, name: r.place! }));
+    }
+    if (r.oc && !oc && !manualOc) setManualOc(r.oc); // sale impreso en el remito; vincularla con la orden es opcional (arriba)
+    if (r.notes) setNotes((n) => (n ? `${n} · ${r.notes}` : r.notes!));
+    setPaste(null);
+    toast.success(`${r.items.length} producto${r.items.length === 1 ? "" : "s"} cargado${r.items.length === 1 ? "" : "s"}${r.source === "ia" ? " (leído con IA)" : ""}. Revisalos antes de emitir.`);
+  };
 
   React.useEffect(() => {
     const url = waLink(issuer.whatsapp);
@@ -193,6 +216,27 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
                   <input value={pct} onChange={(e) => setPct(e.target.value)} inputMode="decimal" placeholder="%" aria-label="Porcentaje de lo pendiente" className="h-7 w-14 rounded-full border border-card-border bg-field px-2 text-center" />
                   <button type="submit" className="rounded-full border border-card-border px-2.5 py-1 hover:bg-surface-2">Aplicar %</button>
                 </form>
+              </div>
+            )}
+          </div>
+          <div className="mb-3 rounded-xl border border-dashed border-card-border bg-field/40 p-3">
+            {paste === null ? (
+              <button type="button" onClick={() => setPaste("")} className="flex w-full items-center gap-2 text-left text-sm">
+                <ClipboardPaste className="size-4 text-brand" />
+                <span><b>Pegar un listado</b> <span className="text-fg-subtle">· de WhatsApp, un mail o una nota: se arma el remito solo</span></span>
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <label htmlFor="r-paste" className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-brand" /> Pegá el listado</label>
+                <textarea id="r-paste" autoFocus value={paste} onChange={(e) => setPaste(e.target.value)} rows={5}
+                  onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t && !paste) { e.preventDefault(); setPaste(t); void readList(t); } }}
+                  placeholder={"Hospital Tobar García\n8x12 acondicionador - 48x18 higiénico beige - 50 cajas de toalla blanca\n15x5 detergente y 150 trapos de piso"}
+                  className="w-full resize-y rounded-xl border border-card-border bg-field p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" onClick={() => void readList(paste)} loading={reading} disabled={!paste.trim()}><Sparkles className="size-4" /> Armar remito</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setPaste(null)}>Cancelar</Button>
+                  <span className="text-[11px] text-fg-subtle">Si nombrás el hospital o la OC, también se completan.</span>
+                </div>
               </div>
             )}
           </div>

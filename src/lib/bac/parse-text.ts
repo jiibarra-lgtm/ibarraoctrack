@@ -220,6 +220,8 @@ export function parseBacText(raw: string): ExtractedOrder {
   o.customer_name = o.dependencia || o.jurisdiction || "";
   o.buyer_phone = field(compSec, pairsOf("comprador"), "Teléfono");
   o.buyer_address = field(compSec, pairsOf("comprador"), "Dirección");
+  // "Dirección General de …" es parte del nombre del organismo, no una dirección
+  if (/^general\b/i.test(o.buyer_address ?? "")) o.buyer_address = "";
   o.buyer_notes = field(compSec, pairsOf("comprador"), "Observaciones");
 
   // ---- Adjudicatario

@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { FileUp, ImageIcon, Camera, Sparkles, ShieldCheck, Calculator, AlertTriangle, FolderUp } from "lucide-react";
+import { FileUp, ImageIcon, Camera, Sparkles, ShieldCheck, Calculator, AlertTriangle, FolderUp, ClipboardPaste } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/primitives";
 import { sha256Hex, uploadPrivate, validateFile } from "@/lib/upload";
@@ -58,6 +58,18 @@ export function Uploader({ orgId, aiEnabled }: { orgId: string; aiEnabled: boole
     }
   };
 
+  // Texto copiado de BAC ("Ver documento contractual" → Ctrl+A, Ctrl+C): se guarda como .txt y se lee igual que un PDF
+  const [pasted, setPasted] = React.useState("");
+  const fromText = async (raw: string) => {
+    const at = raw.search(/Datos de la Orden de compra/i);
+    const text = (at >= 0 ? raw.slice(at) : raw).trim();
+    const oc = text.match(/\b\d{2,5}-\d{3,6}-OC\d{2}\b/i)?.[0];
+    if (!oc || text.length < 300) return toast.error("No parece el documento contractual de BAC: abrí la OC en BAC, apretá Ctrl+A y Ctrl+C, y pegalo acá.");
+    setPasted("");
+    const file = new File(["\uFEFF" + text], `${oc.toUpperCase()}.txt`, { type: "text/plain" });
+    await batch.start([file]);
+  };
+
   const busy = stage !== null || batch.running;
   const stageLabel = { hash: "Verificando duplicados…", upload: "Subiendo de forma privada…", register: "Preparando la lectura…" };
 
@@ -83,6 +95,23 @@ export function Uploader({ orgId, aiEnabled }: { orgId: string; aiEnabled: boole
           <input ref={fileInput} type="file" hidden multiple accept="application/pdf,image/png,image/jpeg,image/webp" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void many(f); }} />
           <input ref={folderInput} type="file" hidden multiple {...{ webkitdirectory: "", directory: "" }} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void many(f); }} />
           <input ref={camInput} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { handle(e.target.files?.[0]); e.target.value = ""; }} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardBody className="space-y-2">
+          <p className="flex items-center gap-2 text-sm font-medium"><ClipboardPaste className="size-4 text-fg-muted" /> Pegar desde BAC <span className="font-normal text-fg-subtle">· sin imprimir PDF</span></p>
+          <p className="text-xs text-fg-muted">En BAC abrí la orden (“Ver documento contractual”), apretá <b>Ctrl+A</b> y <b>Ctrl+C</b>, y pegala acá con <b>Ctrl+V</b>. Se carga sola; podés pegar una atrás de otra.</p>
+          <textarea
+            aria-label="Pegar el documento contractual de BAC"
+            value={pasted}
+            onChange={(e) => setPasted(e.target.value)}
+            onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t) { e.preventDefault(); void fromText(t); } }}
+            rows={3}
+            placeholder="Pegá acá el documento contractual de BAC…"
+            className="w-full resize-y rounded-lg border border-card-border bg-field p-3 text-sm"
+          />
+          {pasted.trim() && <Button size="sm" onClick={() => void fromText(pasted)}>Importar texto</Button>}
         </CardBody>
       </Card>
 

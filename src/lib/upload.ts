@@ -1,7 +1,7 @@
 "use client";
 import { freshClient } from "@/lib/supabase/client";
 
-export const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"] as const;
+export const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "text/plain"] as const;
 export const MAX_BYTES = 25 * 1024 * 1024;
 
 export async function sha256Hex(file: Blob): Promise<string> {

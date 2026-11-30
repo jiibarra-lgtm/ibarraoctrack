@@ -97,6 +97,10 @@ export async function processImportJob(supabase: SupabaseClient, jobId: string, 
           notes.push({ level: "warning", message: "El PDF no tiene texto ni imágenes legibles." });
         }
       }
+    } else if (doc.mime_type === "text/plain") {
+      // Texto copiado de la pantalla "Ver documento contractual" de BAC (Ctrl+A, Ctrl+C, pegar)
+      rawText = buffer.toString("utf8");
+      textResult = parseBacText(rawText);
     } else {
       method = "ocr";
       const { text } = await ocrImage(buffer);
@@ -105,7 +109,7 @@ export async function processImportJob(supabase: SupabaseClient, jobId: string, 
     }
 
     // IA opcional: doble verificación si hay dudas, o lectura principal de PDFs escaneados
-    const needsAi = !textResult || textResult.review.length > 0;
+    const needsAi = (!textResult || textResult.review.length > 0) && doc.mime_type !== "text/plain";
     if (needsAi && aiAvailable()) {
       try {
         aiResult = (await extractWithAi({ buffer, mimeType: doc.mime_type })).result;

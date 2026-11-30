@@ -11,7 +11,7 @@ import { checkDuplicate, registerImport, retryImport } from "./actions";
 type State = "cola" | "subiendo" | "leyendo" | "importada" | "revision" | "repetida" | "error";
 export type BatchItem = { key: string; name: string; state: State; href?: string; note?: string };
 
-const ACCEPT = /\.(pdf|png|jpe?g|webp)$/i;
+const ACCEPT = /\.(pdf|png|jpe?g|webp|txt)$/i;
 const PARALLEL = 3;
 
 /** Junta los archivos de una carpeta arrastrada (recorre subcarpetas). */

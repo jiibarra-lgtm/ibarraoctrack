@@ -24,7 +24,7 @@ const registerSchema = z.object({
   purchaseOrderId: z.string().uuid().optional(),
   storagePath: z.string().min(10).max(500),
   title: z.string().trim().min(1).max(255),
-  mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"]),
+  mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "text/plain"]),
   size: z.number().int().positive().max(25 * 1024 * 1024),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });

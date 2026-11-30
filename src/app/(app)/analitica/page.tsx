@@ -81,12 +81,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
         <BizBoard variant="ganancia" title="Ganancia del período" start={r.start} end={r.end} today={today} prevLabel={r.prevLabel} rows={biz.rows as BizDay[]} prevRows={biz.prevRows as BizDay[]}
           note={noCost > 0 ? <span className="text-warn">{noCost} de {pr.length} órdenes no tienen costo cargado y no suman a la ganancia. <Link href="/analitica/mes?ver=sin-costo" className="underline">Cargar costos</Link></span> : undefined} />
 
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
-            <ProfitTable title="Por organismo" sub="Ordenado por lo que te dejan" rows={orgRows.map((o) => ({ key: o.name, label: o.name, sub: `${o.n} orden${o.n === 1 ? "" : "es"} · vendido ${formatMoney(o.net)}`, profit: o.netC ? o.profit : null, margin: o.netC ? (o.profit / o.netC) * 100 : null }))} />
-            <ProfitTable title="Por producto" sub="Ordenado por lo que te dejan" rows={prodRows.map((p) => ({ key: p.name, label: p.name, sub: `${Math.round(p.qty).toLocaleString("es-AR")} u · vendido ${formatMoney(p.net)}`, profit: p.netC ? p.profit : null, margin: p.netC ? (p.profit / p.netC) * 100 : null }))} />
-          </div>
-          <div className="flex flex-col gap-5">
+        <div className="grid gap-5 lg:grid-cols-2">
             <Card className="p-4 sm:p-5">
               <h2 className="text-base font-semibold">Cómo son tus márgenes</h2>
               <p className="mb-3 text-xs text-fg-subtle">Cantidad de órdenes según cuánto ganás en cada una</p>
@@ -118,9 +113,13 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
                 </ul>
               )}
             </Card>
-          </div>
         </div>
-        <p className="text-xs text-fg-subtle">Para cargar o corregir costos renglón por renglón, entrá a <Link href="/analitica/mes" className="text-brand hover:underline">Ganancia del mes</Link>. Período: {t.orders} órdenes · vendido sin IVA {formatMoney(t.sales_net)}.</p>
+
+        <div className="grid gap-5 lg:grid-cols-2">
+            <ProfitTable title="Por organismo" sub="Ordenado por lo que te dejan" rows={orgRows.map((o) => ({ key: o.name, label: o.name, sub: `${o.n} orden${o.n === 1 ? "" : "es"} · vendido ${formatMoney(o.net)}`, profit: o.netC ? o.profit : null, margin: o.netC ? (o.profit / o.netC) * 100 : null }))} />
+            <ProfitTable title="Por producto" sub="Ordenado por lo que te dejan" rows={prodRows.map((p) => ({ key: p.name, label: p.name, sub: `${Math.round(p.qty).toLocaleString("es-AR")} u · vendido ${formatMoney(p.net)}`, profit: p.netC ? p.profit : null, margin: p.netC ? (p.profit / p.netC) * 100 : null }))} />
+        </div>
+        <p className="text-xs text-fg-subtle">Para cargar o corregir costos renglón por renglón, entrá a <Link href="/analitica/mes" className="text-brand hover:underline">Costos por renglón</Link>. Período: {t.orders} órdenes · vendido sin IVA {formatMoney(t.sales_net)}.</p>
       </div>
     </>
   );

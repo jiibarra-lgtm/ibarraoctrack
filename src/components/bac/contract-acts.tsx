@@ -29,8 +29,8 @@ export async function ContractActs({ sb, org, bacNumber, canEdit }: { sb: Supaba
   const open = acts.filter((a) => !a.reviewed_at);
   return (
     <Card className={cn("overflow-hidden", bacNumber ? "mb-5" : "mt-5")}>
-      <CardHeader title={bacNumber ? "Avisos del BAC sobre esta orden" : `Actos administrativos (${open.length} sin revisar)`}
-        description="Ampliaciones, prórrogas, rescisiones y penalidades publicadas en Buenos Aires Compras" />
+      <CardHeader title={bacNumber ? "Avisos del BAC sobre esta orden" : `Cambios en tus contratos${open.length ? ` · ${open.length} sin revisar` : ""}`}
+        description="Cuando el GCBA amplía, prorroga, rescinde o multa una orden o un convenio tuyo, lo publica en el BAC y aparece acá." />
       <ul className="divide-y divide-border">
         {acts.map((a) => {
           const k = ACT[a.act] ?? ACT.otro, I = k.icon;

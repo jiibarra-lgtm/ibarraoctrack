@@ -4,20 +4,43 @@ import { FileText, Folder, MapPin, Receipt, Search, Truck } from "lucide-react";
 import { requireOrg } from "@/lib/session";
 import { PageHeader } from "@/components/ui/primitives";
 import { formatDate, formatMoney } from "@/lib/format";
-import { fold, loadFolders } from "@/lib/places-folder";
+import { cn } from "@/lib/utils";
+import { addressKey, fold, loadFolders, type Folder as F } from "@/lib/places-folder";
+import { PlacesMap, type MapPoint } from "./places-map";
 
 export const metadata: Metadata = { title: "Lugares" };
 
-export default async function PlacesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q = "" } = await searchParams;
+const todayAr = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const PERIODS = [["12m", "Últimos 12 meses"], ["anio", "Este año"], ["todo", "Todo"]] as const;
+
+export default async function PlacesPage({ searchParams }: { searchParams: Promise<{ q?: string; ver?: string; p?: string }> }) {
+  const sp = await searchParams;
+  const q = sp.q ?? "";
+  const ver = sp.ver === "ranking" || sp.ver === "mapa" ? sp.ver : "carpetas";
   const s = await requireOrg();
   const all = await loadFolders(s.supabase, s.org.org_id);
-  const t = fold(q.trim());
-  const folders = !t ? all : all.filter((f) => fold([f.name, f.address, ...f.codes, ...f.orders.map((o) => o.number), ...f.deliveries.map((d) => d.place)].join(" ")).includes(t));
+  const tabs = [["carpetas", "Carpetas"], ["ranking", "Ranking"], ["mapa", "Mapa de entregas"]] as const;
 
   return (
     <>
       <PageHeader title="Lugares" description="Una carpeta por hospital u organismo con todo junto: órdenes, entregas, remitos y facturas." />
+      <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-field p-1">
+        {tabs.map(([k, l]) => (
+          <Link key={k} href={k === "carpetas" ? "/lugares" : `/lugares?ver=${k}`} className={cn("flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-center text-sm font-medium", ver === k ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg")}>{l}</Link>
+        ))}
+      </div>
+      {ver === "carpetas" && <Folders all={all} q={q} />}
+      {ver === "ranking" && <Ranking all={all} period={PERIODS.some(([k]) => k === sp.p) ? sp.p! : "12m"} />}
+      {ver === "mapa" && <MapView all={all} org={s.org.org_id} sb={s.supabase} />}
+    </>
+  );
+}
+
+function Folders({ all, q }: { all: F[]; q: string }) {
+  const t = fold(q.trim());
+  const folders = !t ? all : all.filter((f) => fold([f.name, f.address, ...f.codes, ...f.orders.map((o) => o.number), ...f.deliveries.map((d) => d.place)].join(" ")).includes(t));
+  return (
+    <>
       <form className="relative mb-5">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
         <input name="q" defaultValue={q} placeholder="Buscar hospital, dirección, código u OC… (ej. Muñiz)" className="h-11 w-full rounded-xl border border-card-border bg-field pl-9 pr-3 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
@@ -29,7 +52,7 @@ export default async function PlacesPage({ searchParams }: { searchParams: Promi
           return (
             <Link key={f.slug} href={`/lugares/${f.slug}`} className="group flex flex-col rounded-2xl border border-card-border bg-surface p-4 transition-colors hover:bg-surface-2/60">
               <div className="flex items-start gap-3">
-                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#e2a93b]/15 text-[#e2a93b]"><Folder className="size-6 fill-current/20" /></span>
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#e2a93b]/15 text-[#e2a93b]"><Folder className="size-6" /></span>
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 font-semibold leading-snug">{f.name}</p>
                   <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-fg-subtle">{f.address ? <><MapPin className="size-3 shrink-0" /> {f.address}</> : "Sin dirección"}{f.codes.length ? ` · ${f.codes.join(", ")}` : ""}</p>
@@ -49,6 +72,78 @@ export default async function PlacesPage({ searchParams }: { searchParams: Promi
           );
         })}
       </div>
+    </>
+  );
+}
+
+/** Quién te compra más: monto adjudicado en el período, cantidad de órdenes y de remitos. */
+function Ranking({ all, period }: { all: F[]; period: string }) {
+  const today = todayAr();
+  const from = period === "todo" ? "" : period === "anio" ? `${today.slice(0, 4)}-01-01` : `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+  const rows = all.map((f) => {
+    const os = f.orders.filter((o) => (o.issue_date ?? "") >= from && o.currency === "ARS");
+    return { f, total: os.reduce((a, o) => a + o.total, 0), n: os.length, remitos: f.remitos.filter((r) => r.issued_at.slice(0, 10) >= from).length, last: os[0]?.issue_date ?? null };
+  }).filter((r) => r.total > 0 || r.remitos > 0).sort((a, b) => b.total - a.total || b.remitos - a.remitos);
+  const sum = rows.reduce((a, r) => a + r.total, 0);
+  const max = rows[0]?.total || 1;
+  const top3 = rows.slice(0, 3).reduce((a, r) => a + r.total, 0);
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-1.5">
+        {PERIODS.map(([k, l]) => (
+          <Link key={k} href={`/lugares?ver=ranking&p=${k}`} className={cn("rounded-full px-3 py-1 text-xs font-medium", period === k ? "bg-primary text-primary-fg" : "bg-field text-fg-muted hover:text-fg")}>{l}</Link>
+        ))}
+        {sum > 0 && <span className="ml-auto text-xs text-fg-subtle">Total adjudicado {formatMoney(sum)} · los 3 primeros son el {Math.round((top3 / sum) * 100)}%</span>}
+      </div>
+      <ol className="overflow-hidden rounded-2xl border border-card-border bg-surface">
+        {!rows.length && <li className="px-5 py-10 text-center text-sm text-fg-muted">Sin órdenes en este período.</li>}
+        {rows.map((r, i) => (
+          <li key={r.f.slug} className="border-b border-border last:border-0">
+            <Link href={`/lugares/${r.f.slug}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60 sm:px-5">
+              <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums", i < 3 ? "bg-[#e2a93b]/20 text-[#c98a16]" : "bg-field text-fg-muted")}>{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-sm font-medium">{r.f.name}</span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(r.total)}</span>
+                </span>
+                <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-field"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(2, (r.total / max) * 100)}%` }} /></span>
+                <span className="mt-1 flex justify-between text-[11px] text-fg-subtle">
+                  <span>{r.n} OC · {r.remitos} remitos{r.last ? ` · última OC ${formatDate(r.last)}` : ""}</span>
+                  {sum > 0 && <span className="tabular-nums">{((r.total / sum) * 100).toFixed(1)}%</span>}
+                </span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+async function MapView({ all, org, sb }: { all: F[]; org: string; sb: Awaited<ReturnType<typeof requireOrg>>["supabase"] }) {
+  const today = todayAr();
+  const pts = all.map((f) => {
+    const pend = f.deliveries.filter((d) => d.status === "pendiente");
+    const address = f.address ?? pend.find((d) => d.address)?.address ?? null;
+    const late = f.orders.some((o) => o.delivered_pct < 100 && o.due_date && o.due_date < today);
+    return { f, pend, address, late };
+  }).filter((x) => x.pend.length > 0);
+  const withAddr = pts.filter((x) => x.address);
+  const { data: geo } = await sb.from("place_geo").select("address_key, lat, lng").eq("org_id", org).in("address_key", withAddr.map((x) => addressKey(x.address!)));
+  const g = new Map((geo ?? []).filter((x) => x.lat !== null).map((x) => [x.address_key as string, x]));
+  const points: MapPoint[] = withAddr.map(({ f, pend, address, late }) => {
+    const key = addressKey(address!);
+    const c = g.get(key);
+    return { key, address: address!, name: f.name, href: `/lugares/${f.slug}`, pending: pend.length, late, detail: pend.map((d) => d.note).filter(Boolean).slice(0, 2).join(" · ").slice(0, 160), ...(c ? { lat: c.lat as number, lng: c.lng as number } : {}) };
+  });
+  const noAddr = pts.filter((x) => !x.address);
+  return (
+    <>
+      <p className="mb-3 text-sm text-fg-muted">{points.length} lugar{points.length === 1 ? "" : "es"} con entregas pendientes. Tocá un punto para ver qué llevar y cómo llegar.</p>
+      <PlacesMap points={points} />
+      {noAddr.length > 0 && (
+        <p className="mt-3 text-xs text-warn">Sin dirección (no aparecen en el mapa): {noAddr.map((x, i) => <span key={x.f.slug}>{i ? ", " : ""}<Link href={`/lugares/${x.f.slug}`} className="underline">{x.f.name}</Link></span>)}</p>
+      )}
     </>
   );
 }

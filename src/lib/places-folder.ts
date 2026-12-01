@@ -11,6 +11,7 @@ const GENERIC = new Set(("h htal hosp hospital gral general agudos dr dra de del
   "centro salud nº n° nro cai upe ente autarquico autárquico gestion gestión de la ciudad caba buenos aires sede deposito depósito " +
   "nino niño especializado infantil materno").split(" "));
 export const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+export const addressKey = (a: string) => fold(a).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 export function tokens(name: string) {
   return fold(name).replace(/^\s*\d+\s*-\s*/, "").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !GENERIC.has(w) && !/^\d+$/.test(w));
 }

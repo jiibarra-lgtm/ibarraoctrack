@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
 import { AddOrderButton, NewItemButton, type BoardItem } from "./board-ui";
 import { RouteList } from "./route-ui";
+import { loadMissingLines } from "@/lib/po-missing";
 
 export const metadata: Metadata = { title: "Para llevar" };
 
@@ -38,6 +39,7 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
     .filter((o) => Number(sum.get(o.id)?.delivered_pct ?? 0) < 100 && !(o.bac_number && onBoard.has(o.bac_number.toUpperCase())))
     .sort((a, b) => Number(!!sum.get(b.id)?.is_late) - Number(!!sum.get(a.id)?.is_late) || String(sum.get(a.id)?.due_date ?? "9").localeCompare(String(sum.get(b.id)?.due_date ?? "9")));
 
+  const missLines = sp.ver === "sin-agendar" ? await loadMissingLines(s.supabase, missing.slice(0, 80).map((o) => o.id)) : new Map<string, { text: string }>();
   const ver = sp.ver === "entregado" || sp.ver === "sin-agendar" ? sp.ver : "llevar";
   const months = [...new Set(delivered.map((i) => (i.delivered_on ?? "").slice(0, 7)).filter(Boolean))];
   const mes = sp.mes === "todos" ? "todos" : sp.mes && months.includes(sp.mes) ? sp.mes : months[0] ?? "todos";
@@ -79,6 +81,7 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
             <span className={cn("rounded-full px-1.5 text-xs tabular-nums", t.warn ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-subtle")}>{t.n}</span>
           </Link>
         ))}
+        <Link href="/lugares?ver=mapa" className="flex items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">Mapa</Link>
       </div>
 
       {ver === "llevar" && <RouteList items={pending} canEdit={edit} mode="pendiente" />}
@@ -109,6 +112,7 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
                     <Link href={`/ordenes/${o.id}?tab=entregas`} className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{o.dependencia || o.customer_name}</span>
                       <span className="flex items-center gap-1 font-mono text-xs text-fg-subtle">{o.bac_number ?? o.display_number}</span>
+                      {missLines.get(o.id) && <span className="mt-0.5 block text-xs text-warn">Falta: {missLines.get(o.id)!.text}</span>}
                     </Link>
                     <span className={cn("text-xs", x?.is_late ? "font-semibold text-danger" : "text-fg-subtle")}>
                       {x?.is_late ? "Atrasada · " : ""}{pct}% entregado{x?.due_date ? ` · vence ${formatDate(x.due_date as string)}` : ""}

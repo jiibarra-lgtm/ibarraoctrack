@@ -6,6 +6,8 @@ import { friendlyDbError } from "@/lib/errors";
 import { isUuid } from "@/lib/utils";
 import { loadDeliveryItems } from "@/lib/delivery-load";
 import { parseArNumber } from "@/lib/money";
+import { tokens } from "@/lib/places-folder";
+import { itemKey, type UsualItem } from "@/lib/usual-items";
 
 const canEmit = (role: string) => canWrite(role as never) || role === "logistica";
 
@@ -163,4 +165,42 @@ export async function readPastedList(text: string, placeNames: string[]) {
   const { readListWithAi } = await import("@/lib/remito-ai");
   const r = await readListWithAi(t, (placeNames ?? []).slice(0, 500).map(String));
   return { ok: true as const, ...r };
+}
+
+/**
+ * Remito sugerido: qué y cuánto se le suele llevar a este lugar, según los remitos anteriores.
+ * Por cada producto devuelve la cantidad más repetida por entrega (si siempre van 150 toallas, sugiere 150).
+ */
+export async function usualForPlace(input: { customerId?: string; name: string }): Promise<UsualItem[]> {
+  const s = await requireOrg();
+  const want = new Set(tokens(input.name));
+  if (!want.size && !input.customerId) return [];
+  const { data: rem } = await s.supabase.from("remitos").select("id, recipient_name, customer_id, issued_at, status")
+    .eq("org_id", s.org.org_id).neq("status", "anulado").order("issued_at", { ascending: false }).limit(3000);
+  const need = Math.min(2, want.size);
+  const mine = (rem ?? []).filter((r) => (input.customerId && r.customer_id === input.customerId) || (need > 0 && tokens(r.recipient_name).filter((w) => want.has(w)).length >= need)).slice(0, 120);
+  if (!mine.length) return [];
+  const when = new Map(mine.map((r) => [r.id as string, r.issued_at as string]));
+  const { data: items } = await s.supabase.from("remito_items").select("remito_id, description, quantity").in("remito_id", mine.map((r) => r.id));
+  const groups = new Map<string, { desc: string; qty: Map<number, { n: number; last: string }>; remitos: Set<string>; last: string }>();
+  for (const i of items ?? []) {
+    const k = itemKey(i.description);
+    if (!k) continue;
+    const at = when.get(i.remito_id) ?? "";
+    const g = groups.get(k) ?? { desc: i.description, qty: new Map(), remitos: new Set(), last: "" };
+    const q = Number(i.quantity);
+    const e = g.qty.get(q) ?? { n: 0, last: "" };
+    e.n++; if (at > e.last) e.last = at;
+    g.qty.set(q, e); g.remitos.add(i.remito_id);
+    if (at > g.last) { g.last = at; g.desc = i.description; }
+    groups.set(k, g);
+  }
+  return [...groups.values()]
+    .filter((g) => g.remitos.size >= 2)
+    .map((g) => {
+      const [quantity] = [...g.qty.entries()].sort((a, b) => b[1].n - a[1].n || b[1].last.localeCompare(a[1].last))[0];
+      return { description: g.desc, quantity, times: g.remitos.size, last: g.last };
+    })
+    .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last))
+    .slice(0, 15);
 }

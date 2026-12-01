@@ -12,7 +12,7 @@ const yellow = "#fffbe6";
  * Hoja del remito, igual al modelo impreso de Ibarra Insumos (carta, 8,5 x 11 in).
  * Se usa en la vista previa (escalada) y en la impresión / PDF.
  */
-export function RemitoSheet({ data, qrSvg, qrCaption, barcodeSvg }: { data: RemitoSheetData; qrSvg?: string | null; qrCaption?: string | null; barcodeSvg?: string | null }) {
+export function RemitoSheet({ data, qrSvg, qrCaption, barcodeSvg, copy }: { data: RemitoSheetData; qrSvg?: string | null; qrCaption?: string | null; barcodeSvg?: string | null; copy?: "ORIGINAL" | "DUPLICADO" | null }) {
   const { d, m, y, hm } = baParts(data.issuedAt);
   const it = data.issuer;
   const rows = [...data.items, ...Array.from({ length: Math.max(0, ROWS - data.items.length) }, () => null)];
@@ -28,6 +28,8 @@ export function RemitoSheet({ data, qrSvg, qrCaption, barcodeSvg }: { data: Remi
           <span style={{ transform: "rotate(-28deg)", fontSize: 110, fontWeight: 800, color: "rgba(200,30,30,0.18)", letterSpacing: 8 }}>ANULADO</span>
         </div>
       )}
+
+      {copy && <div style={{ position: "absolute", top: "0.16in", right: "0.42in", fontSize: 10, fontWeight: 800, letterSpacing: 2 }}>{copy}</div>}
 
       {/* Encabezado */}
       <div style={{ display: "grid", gridTemplateColumns: "3.75fr 1.2fr 4.2fr", border: line }}>

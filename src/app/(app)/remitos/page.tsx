@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { REMITO_STATUS, baParts, fmtQty, type RemitoIssuer, type RemitoRow } from "@/lib/remitos";
 import { cn } from "@/lib/utils";
 import { RemitoForm, type PlaceOption } from "./remito-form";
+import { PickAll, PickBox, PrintPicker } from "@/components/remito/print-picker";
 
 export const metadata: Metadata = { title: "Remitos" };
 
@@ -69,12 +70,14 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
   return (
     <>
       {header}{tabs}
+      <PrintPicker back={href({})}>
       <Card className="overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-1.5">
             {STATUS_FILTERS.map(([k, l]) => (
               <Link key={k} href={href({ s: k })} className={cn("rounded-full px-3 py-1 text-xs font-medium", st === k ? "bg-primary text-primary-fg" : "bg-field text-fg-muted hover:text-fg")}>{l}</Link>
             ))}
+            <span className="ml-1 self-center"><PickAll ids={rows.map((r) => r.id)} label="Tildar todos para imprimir" /></span>
           </div>
           <form className="relative w-full lg:w-80">
             <input type="hidden" name="v" value="historial" /><input type="hidden" name="s" value={st} />
@@ -87,8 +90,9 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
         ) : (
           <ul className="divide-y divide-border">
             {rows.map((r) => (
-              <li key={r.id}>
-                <Link href={`/remitos/${r.id}`} className={cn("grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 hover:bg-surface-2/60 sm:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1fr)_110px] sm:px-5", r.status === "anulado" && "opacity-60")}>
+              <li key={r.id} className="flex items-center pl-1 sm:pl-2">
+                <PickBox id={r.id} />
+                <Link href={`/remitos/${r.id}`} className={cn("grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 py-3 pl-1 pr-4 hover:bg-surface-2/60 sm:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1fr)_110px] sm:pr-5", r.status === "anulado" && "opacity-60")}>
                   <div>
                     <p className="font-mono text-sm font-semibold">{r.label}</p>
                     <p className="text-xs text-fg-subtle">{r.provisional ? "Provisorio" : "Definitivo"}</p>
@@ -110,6 +114,7 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
           </ul>
         )}
       </Card>
+      </PrintPicker>
     </>
   );
 }

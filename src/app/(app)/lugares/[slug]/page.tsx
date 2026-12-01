@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, FileText, Folder, MapPin, Receipt, Truck, Wallet } from "lucide-react";
-import { requireOrg } from "@/lib/session";
+import { requireOrg, canWrite } from "@/lib/session";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { loadFolders } from "@/lib/places-folder";
+import { loadMissingLines } from "@/lib/po-missing";
+import { PickAll, PickBox, PrintPicker } from "@/components/remito/print-picker";
+import { PlaceNotes, PortalBox } from "../ui";
 
 export const metadata: Metadata = { title: "Lugar" };
 
@@ -17,6 +20,12 @@ export default async function PlaceFolderPage({ params, searchParams }: { params
   const s = await requireOrg();
   const f = (await loadFolders(s.supabase, s.org.org_id)).find((x) => x.slug === decodeURIComponent(slug) || x.slug === slug);
   if (!f) notFound();
+  const edit = canWrite(s.org.role) || s.org.role === "logistica";
+  const [miss, { data: note }, { data: portal }] = await Promise.all([
+    loadMissingLines(s.supabase, f.orders.filter((o) => o.delivered_pct < 100).map((o) => o.id)),
+    s.supabase.from("place_notes").select("body").eq("org_id", s.org.org_id).eq("slug", f.slug).maybeSingle(),
+    s.supabase.from("place_portals").select("token, views, last_view_at").eq("org_id", s.org.org_id).eq("slug", f.slug).maybeSingle(),
+  ]);
 
   const pend = f.deliveries.filter((d) => d.status === "pendiente");
   const done = f.deliveries.filter((d) => d.status !== "pendiente");
@@ -64,6 +73,14 @@ export default async function PlaceFolderPage({ params, searchParams }: { params
         ))}
       </div>
 
+      {tab === "todo" && (
+        <div className="mb-5 grid gap-3 lg:grid-cols-2">
+          <PlaceNotes slug={f.slug} initial={note?.body ?? ""} canEdit={edit} />
+          <PortalBox slug={f.slug} portal={portal ?? null} canEdit={edit} />
+        </div>
+      )}
+
+      <PrintPicker back={tab === "todo" ? base : `${base}?ver=${tab}`}>
       <div className="space-y-5">
         {show("entregas") && pend.length > 0 && (
           <Section title="Para llevar" count={pend.length} href="/entregas/pendientes">
@@ -79,16 +96,18 @@ export default async function PlaceFolderPage({ params, searchParams }: { params
             {f.orders.slice(0, lim(8)).map((o) => (
               <Row key={o.id} href={`/ordenes/${o.id}`} left={<span className="font-mono">{o.number}</span>}
                 sub={`${o.issue_date ? formatDate(o.issue_date) : "Sin fecha"}${o.due_date && o.delivered_pct < 100 ? ` · vence ${formatDate(o.due_date)}` : ""}`}
+                extra={miss.get(o.id) ? <>Falta: {miss.get(o.id)!.text}</> : undefined}
                 right={<span className="flex flex-col items-end gap-0.5"><span className="text-sm font-semibold tabular-nums">{formatMoney(o.total, o.currency)}</span><Pct v={o.delivered_pct} /></span>} />
             ))}
           </Section>
         )}
 
         {show("remitos") && (
-          <Section title="Remitos" count={f.remitos.length} more={tab === "todo" && f.remitos.length > 8 ? `${base}?ver=remitos` : undefined}>
+          <Section title="Remitos" count={f.remitos.length} more={tab === "todo" && f.remitos.length > 8 ? `${base}?ver=remitos` : undefined}
+            action={<PickAll ids={f.remitos.slice(0, lim(8)).map((r) => r.id)} label="Tildar para imprimir" />}>
             {!f.remitos.length && <Empty>No hay remitos para este lugar.</Empty>}
             {f.remitos.slice(0, lim(8)).map((r) => (
-              <Row key={r.id} href={`/remitos/${r.id}`}
+              <Row key={r.id} href={`/remitos/${r.id}`} pick={r.id}
                 left={<>N° {String(r.pos).padStart(4, "0")}-{String(r.number).padStart(8, "0")}</>}
                 sub={r.items || r.name}
                 right={<span className="flex flex-col items-end gap-0.5 text-xs">
@@ -119,6 +138,7 @@ export default async function PlaceFolderPage({ params, searchParams }: { params
           </Section>
         )}
       </div>
+      </PrintPicker>
     </>
   );
 }
@@ -136,12 +156,13 @@ function Stat({ icon: I, value, label, sub, tone }: { icon: React.ElementType; v
   );
 }
 
-function Section({ title, count, href, more, children }: { title: string; count: number; href?: string; more?: string; children: React.ReactNode }) {
+function Section({ title, count, href, more, action, children }: { title: string; count: number; href?: string; more?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-card-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
         <h2 className="text-sm font-semibold">{title} <span className="font-normal text-fg-subtle">· {count}</span></h2>
         {href && <Link href={href} className="text-xs text-fg-muted hover:text-fg">Abrir lista</Link>}
+        {action}
       </div>
       <ul className="divide-y divide-border">{children}</ul>
       {more && <Link href={more} className="block border-t border-border px-5 py-2.5 text-center text-xs font-medium text-fg-muted hover:bg-surface-2/60 hover:text-fg">Ver todos ({count})</Link>}
@@ -149,18 +170,24 @@ function Section({ title, count, href, more, children }: { title: string; count:
   );
 }
 
-function Row({ left, sub, right, href }: { left: React.ReactNode; sub?: string; right?: React.ReactNode; href?: string }) {
+function Row({ left, sub, right, href, extra, pick }: { left: React.ReactNode; sub?: string; right?: React.ReactNode; href?: string; extra?: React.ReactNode; pick?: string }) {
   const body = (
     <>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{left}</span>
         {sub && <span className="block truncate text-xs text-fg-subtle first-letter:uppercase">{sub}</span>}
+        {extra && <span className="mt-0.5 block text-xs text-warn">{extra}</span>}
       </span>
       {right}
     </>
   );
-  const cls = "flex items-center gap-3 px-4 py-2.5 sm:px-5";
-  return <li>{href ? <Link href={href} className={cn(cls, "hover:bg-surface-2/60")}>{body}</Link> : <div className={cls}>{body}</div>}</li>;
+  const cls = cn("flex flex-1 items-center gap-3 py-2.5 pr-4 sm:pr-5", pick ? "pl-1" : "pl-4 sm:pl-5");
+  return (
+    <li className={cn(pick && "flex items-center pl-1.5 sm:pl-2.5")}>
+      {pick && <PickBox id={pick} />}
+      {href ? <Link href={href} className={cn(cls, "min-w-0 hover:bg-surface-2/60")}>{body}</Link> : <div className={cls}>{body}</div>}
+    </li>
+  );
 }
 
 function Pct({ v }: { v: number }) {

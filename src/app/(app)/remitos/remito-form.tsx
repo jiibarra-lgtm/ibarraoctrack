@@ -13,11 +13,24 @@ import { formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
 
 const num = (v: string) => Number(parseArNumber(v) ?? 0);
-import { emitRemito, findOrderForRemito, readPastedList, searchProducts, type OrderForRemito } from "./actions";
+import { emitRemito, findOrderForRemito, readPastedList, searchProducts, usualForPlace, type OrderForRemito } from "./actions";
+import { bestUsual, itemKey, type UsualItem } from "@/lib/usual-items";
 import { matchPlace } from "@/lib/remito-list";
 
 export type PlaceOption = { key: string; name: string; address: string | null; cuit: string | null; iva: string | null; place_id?: string; customer_id?: string };
-type Row = { key: string; description: string; quantity: string; detail: string; price: string; purchase_order_item_id?: string; product_id?: string; line?: number; max?: string };
+type Row = { key: string; description: string; quantity: string; detail: string; price: string; purchase_order_item_id?: string; product_id?: string; line?: number; max?: string; suggested?: boolean; hint?: string };
+
+/** Renglones de la OC: si a este lugar siempre se le lleva menos que lo pendiente (ej. 150 de 1500), sugiere esa cantidad. */
+function applyUsual(rows: Row[], usual: UsualItem[]): Row[] {
+  return rows.map((r) => {
+    if (!r.purchase_order_item_id || r.hint) return r;
+    const u = bestUsual(r.description, usual);
+    if (!u) return r;
+    const pend = Number(r.max ?? 0);
+    if (pend > 0 && u.quantity < pend) return { ...r, quantity: String(u.quantity), hint: `de a ${u.quantity.toLocaleString("es-AR")} (así lo llevaste ${u.times} veces)` };
+    return { ...r, hint: `solés llevar ${u.quantity.toLocaleString("es-AR")}` };
+  });
+}
 
 const uid = () => Math.random().toString(36).slice(2);
 const label = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-subtle";
@@ -48,6 +61,31 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
   const [saving, setSaving] = React.useState(false);
   const [paste, setPaste] = React.useState<string | null>(null);
   const [reading, setReading] = React.useState(false);
+  const [usual, setUsual] = React.useState<UsualItem[]>([]);
+  const usualRef = React.useRef<UsualItem[]>([]);
+  const autoFor = React.useRef("");
+
+  // Lo que se le suele llevar a este lugar (según remitos anteriores)
+  React.useEffect(() => {
+    const name = rec.name.trim();
+    if (name.length < 4 && !customerId) return;
+    const key = customerId ?? name.toLowerCase();
+    const t = setTimeout(() => {
+      usualForPlace({ customerId, name }).then((list) => {
+        usualRef.current = list;
+        setUsual(list);
+        if (!list.length) return;
+        setRows((cur) => {
+          if (cur.some((r) => r.purchase_order_item_id)) return applyUsual(cur, list);
+          // Sin OC y sin productos todavía: se precargan; lo que no lleves lo borrás
+          if (autoFor.current === key || cur.some((r) => r.description.trim())) return cur;
+          autoFor.current = key;
+          return list.slice(0, 10).map((u) => ({ key: uid(), description: u.description, quantity: String(u.quantity), detail: "", price: "", suggested: true, hint: `sugerido · lo llevaste ${u.times} veces` }));
+        });
+      }).catch(() => null);
+    }, 450);
+    return () => clearTimeout(t);
+  }, [rec.name, customerId]);
 
   // Listado pegado → renglones (y lugar / OC si aparecen)
   const readList = async (text: string) => {
@@ -96,10 +134,10 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
       address: r.delivery_place || r.customer_address || "", cuit: r.customer_cuit ?? "", iva: x.iva,
     });
     const pending = r.items.filter((i) => Number(i.pending) > 0);
-    setRows((prev) => [
-      ...prev.filter((p) => !p.purchase_order_item_id),
+    setRows((prev) => applyUsual([
+      ...prev.filter((p) => !p.purchase_order_item_id && !p.suggested),
       ...(pending.length ? pending : r.items).map((i) => ({ key: uid(), description: i.description, quantity: String(Number(i.pending) > 0 ? Number(i.pending) : Number(i.quantity)), detail: "", price: i.unit_price ? String(Number(i.unit_price)).replace(".", ",") : "", purchase_order_item_id: i.id, line: i.line, max: i.pending })),
-    ]);
+    ], usualRef.current));
     toast.success(`OC ${r.number}: ${pending.length || r.items.length} renglones cargados`);
   }, []);
 
@@ -240,6 +278,30 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
               </div>
             )}
           </div>
+          {usual.length > 0 && (() => {
+            const have = new Set(rows.map((r) => itemKey(r.description)));
+            const missing = usual.filter((u) => !have.has(itemKey(u.description)));
+            const sugg = rows.filter((r) => r.suggested).length;
+            return (
+              <div className="mb-3 rounded-xl border border-card-border bg-brand/5 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-brand" /> Lo que siempre le llevás</p>
+                  <div className="flex gap-1.5 text-xs">
+                    {missing.length > 0 && <button type="button" onClick={() => setRows((r) => [...r.filter((x) => x.description.trim()), ...missing.map((u) => ({ key: uid(), description: u.description, quantity: String(u.quantity), detail: "", price: "", suggested: true, hint: `sugerido · lo llevaste ${u.times} veces` }))])} className="rounded-full border border-card-border px-2.5 py-1 hover:bg-surface-2">Agregar todo</button>}
+                    {sugg > 0 && <button type="button" onClick={() => setRows((r) => r.filter((x) => !x.suggested))} className="rounded-full border border-card-border px-2.5 py-1 hover:bg-surface-2">Quitar sugeridos ({sugg})</button>}
+                  </div>
+                </div>
+                {missing.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {missing.map((u) => (
+                      <button key={u.description} type="button" onClick={() => setRows((r) => [...r, { key: uid(), description: u.description, quantity: String(u.quantity), detail: "", price: "", suggested: true, hint: `sugerido · lo llevaste ${u.times} veces` }])}
+                        className="rounded-full border border-card-border bg-surface px-2.5 py-1 text-xs hover:bg-surface-2"><Plus className="mr-0.5 inline size-3" />{u.quantity.toLocaleString("es-AR")} {u.description.toLowerCase()}</button>
+                    ))}
+                  </div>
+                ) : <p className="mt-1 text-xs text-fg-subtle">Ya está todo cargado abajo. Lo que no lleves esta vez, borralo con el tachito.</p>}
+              </div>
+            );
+          })()}
           <ProductSearch onPick={(p) => setRows((r) => [...r, { key: uid(), description: p.description, quantity: "1", detail: "", price: "", product_id: p.id }])} />
           <div className="mt-3 hidden grid-cols-[minmax(0,1fr)_96px_minmax(0,0.6fr)_32px] gap-2 border-b-2 border-fg/80 pb-1.5 text-[11px] font-bold uppercase text-fg-subtle sm:grid">
             <span>Descripción</span><span>Cantidad</span><span>{priced ? "Precio unit. · Detalle" : "Detalle"}</span><span />
@@ -249,9 +311,10 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
               <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_88px_32px] gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_96px_minmax(0,0.6fr)_32px]">
                 <div className="min-w-0">
                   <input value={r.description} onChange={(e) => setRow(r.key, "description", e.target.value)} placeholder="Descripción" className={cn(field, "h-9")} />
-                  {r.line && <span className="mt-0.5 block text-[11px] text-fg-subtle">Renglón {r.line} de la OC{r.max ? ` · pendiente ${r.max}` : ""}</span>}
+                  {r.line && <span className="mt-0.5 block text-[11px] text-fg-subtle">Renglón {r.line} de la OC{r.max ? ` · pendiente ${r.max}` : ""}{r.hint ? ` · ${r.hint}` : ""}</span>}
+                  {!r.line && r.hint && <span className={cn("mt-0.5 block text-[11px]", r.suggested ? "text-brand" : "text-fg-subtle")}>{r.hint}</span>}
                 </div>
-                <input value={r.quantity} onChange={(e) => setRow(r.key, "quantity", e.target.value)} inputMode="decimal" aria-label="Cantidad"
+                <input value={r.quantity} onChange={(e) => { setRow(r.key, "quantity", e.target.value); setRow(r.key, "suggested" as keyof Row, ""); }} inputMode="decimal" aria-label="Cantidad"
                   className={cn(field, "h-9 text-center tabular", r.max && Number(r.quantity.replace(",", ".")) > Number(r.max) && Number(r.max) > 0 && "border-warn")} />
                 <div className={cn("col-span-2 flex gap-2 sm:col-span-1")}>
                   {priced && <input value={r.price} onChange={(e) => setRow(r.key, "price", e.target.value)} inputMode="decimal" placeholder="$ unit." aria-label="Precio unitario" className={cn(field, "h-9 w-28 shrink-0 text-right tabular")} />}

@@ -112,6 +112,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <>
             <RemindMeButton variant="secondary" size="md" link={{ order_id: o.id, link_path: `/ordenes/${o.id}`, link_label: `OC ${o.bac_number ?? o.display_number}${o.customer_name ? ` · ${o.customer_name}` : ""}` }} />
             {original && <DocumentButton documentId={original.id} label="Ver original" />}
+            <Button asChild variant="secondary"><Link href={`/ordenes/${o.id}/legajo`}><FileText /> PDF completo</Link></Button>
             {(writable || s.org.role === "logistica") && <Button asChild variant="secondary"><Link href={`/remitos?oc=${encodeURIComponent(o.bac_number ?? o.display_number)}`}><ClipboardList /> Emitir remito</Link></Button>}
             {canBill(s.org.role) && o.status !== "anulada" && <EInvoiceDialog purchaseOrderId={o.id} trigger={<Button variant="secondary"><FileText /> Facturar</Button>} />}
             {writable && <StatusDialog id={o.id} status={o.status as PoStatus} version={o.version} />}

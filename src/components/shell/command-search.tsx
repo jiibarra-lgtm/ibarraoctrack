@@ -160,6 +160,11 @@ export function CommandSearch() {
                             <p className="truncate text-sm text-fg">{r.title}</p>
                             {r.subtitle && <p className="truncate text-xs text-fg-subtle">{r.subtitle}</p>}
                           </div>
+                          {r.kind === "orden" && /^\/ordenes\/[0-9a-f-]{36}$/.test(r.href) && (
+                            <button type="button" title="Todo en un PDF: OC, remitos, PRD y original firmado"
+                              onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); go(`${r.href}/legajo`); }}
+                              className="shrink-0 rounded-full border border-card-border px-2.5 py-1 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg">PDF completo</button>
+                          )}
                         </Command.Item>
                       ))}
                     </Command.Group>

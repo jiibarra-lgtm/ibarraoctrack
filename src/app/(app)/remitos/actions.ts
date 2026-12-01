@@ -204,3 +204,32 @@ export async function usualForPlace(input: { customerId?: string; name: string }
     .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last))
     .slice(0, 15);
 }
+
+/** Guarda el remito a medio hacer (se sigue en otro dispositivo) o programado para un día. */
+export async function saveRemitoDraft(input: { id?: string | null; title: string; scheduled_for?: string | null; payload: unknown }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const s = await requireOrg();
+  if (!canEmit(s.org.role)) return { ok: false, error: "Tu rol no permite emitir remitos" };
+  const json = JSON.stringify(input.payload ?? {});
+  if (json.length > 400_000) return { ok: false, error: "El borrador es demasiado grande" };
+  const row = {
+    org_id: s.org.org_id, title: input.title.slice(0, 300),
+    scheduled_for: input.scheduled_for && /^\d{4}-\d{2}-\d{2}$/.test(input.scheduled_for) ? input.scheduled_for : null,
+    payload: JSON.parse(json), updated_at: new Date().toISOString(),
+  };
+  if (input.id) {
+    const { data, error } = await s.supabase.from("remito_drafts").update(row).eq("id", input.id).eq("org_id", s.org.org_id).select("id").maybeSingle();
+    if (error) return { ok: false, error: friendlyDbError(error) };
+    if (data) return { ok: true, id: data.id };
+  }
+  const { data, error } = await s.supabase.from("remito_drafts").insert(row).select("id").single();
+  if (error) return { ok: false, error: friendlyDbError(error) };
+  return { ok: true, id: data.id };
+}
+
+export async function deleteRemitoDraft(id: string): Promise<{ ok: boolean }> {
+  const s = await requireOrg();
+  if (!canEmit(s.org.role)) return { ok: false };
+  await s.supabase.from("remito_drafts").delete().eq("id", id).eq("org_id", s.org.org_id);
+  revalidatePath("/remitos");
+  return { ok: true };
+}

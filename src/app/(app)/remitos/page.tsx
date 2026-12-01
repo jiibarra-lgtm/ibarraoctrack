@@ -6,7 +6,8 @@ import { Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { formatDateTime } from "@/lib/format";
 import { REMITO_STATUS, baParts, fmtQty, type RemitoIssuer, type RemitoRow } from "@/lib/remitos";
 import { cn } from "@/lib/utils";
-import { RemitoForm, type PlaceOption } from "./remito-form";
+import { RemitoForm, type PlaceOption, type RemitoDraft } from "./remito-form";
+import { DraftList } from "./drafts";
 import { PickAll, PickBox, PrintPicker } from "@/components/remito/print-picker";
 
 export const metadata: Metadata = { title: "Remitos" };
@@ -17,7 +18,7 @@ const nowBA = () => {
 };
 const STATUS_FILTERS = [["todos", "Todos"], ["emitido", "Emitidos"], ["entregado", "Entregados"], ["firmado", "Firmados"], ["anulado", "Anulados"]] as const;
 
-export default async function RemitosPage({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; s?: string; oc?: string }> }) {
+export default async function RemitosPage({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; s?: string; oc?: string; borrador?: string }> }) {
   const sp = await searchParams;
   const view = sp.v === "historial" ? "historial" : "emitir";
   const s = await requireOrg();
@@ -38,11 +39,14 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
 
   if (view === "emitir") {
     if (!writable) return <>{header}{tabs}<Card className="p-6 text-sm text-fg-muted">Tu rol no permite emitir remitos.</Card></>;
-    const [{ data: set }, { data: placesRows }, { data: customers }] = await Promise.all([
+    const [{ data: set }, { data: placesRows }, { data: customers }, { data: drafts }] = await Promise.all([
       s.supabase.from("remito_settings").select("*").eq("org_id", s.org.org_id).maybeSingle(),
       s.supabase.from("remito_places").select("id, name, address, cuit, iva_condition, customer_id").eq("org_id", s.org.org_id).order("name"),
       s.supabase.from("customers").select("id, name, address, cuit").eq("org_id", s.org.org_id).order("name").limit(1000),
+      s.supabase.from("remito_drafts").select("id, title, scheduled_for, updated_at, payload").eq("org_id", s.org.org_id).order("scheduled_for", { ascending: true, nullsFirst: false }).order("updated_at", { ascending: false }).limit(50),
     ]);
+    const all = (drafts ?? []) as { id: string; title: string; scheduled_for: string | null; updated_at: string; payload: RemitoDraft["payload"] }[];
+    const open = sp.borrador ? all.find((x) => x.id === sp.borrador) ?? null : null;
     const seen = new Set<string>();
     const norm = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
     const places: PlaceOption[] = [];
@@ -54,7 +58,13 @@ export default async function RemitosPage({ searchParams }: { searchParams: Prom
       cuit: set?.cuit ?? "", iibb: set?.iibb ?? "", start: set?.start_date ?? "", whatsapp: set?.whatsapp ?? null,
     };
     const now = nowBA();
-    return <>{header}{tabs}<RemitoForm places={places} issuer={issuer} nowDate={now.date} nowTime={now.time} initialOc={sp.oc} /></>;
+    return (
+      <>
+        {header}{tabs}
+        <DraftList drafts={all.filter((x) => x.id !== open?.id).map((x) => ({ id: x.id, title: x.title, scheduled_for: x.scheduled_for, updated_at: x.updated_at }))} today={now.date} />
+        <RemitoForm key={open?.id ?? "nuevo"} places={places} issuer={issuer} nowDate={now.date} nowTime={now.time} initialOc={sp.oc} draft={open} />
+      </>
+    );
   }
 
   // Historial

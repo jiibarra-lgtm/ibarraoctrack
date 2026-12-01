@@ -21,12 +21,13 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
   const s = await requireOrg();
   const org = s.org.org_id;
   const edit = canWrite(s.org.role) || s.org.role === "logistica";
-  const [{ data: pend }, { data: done }, { data: orders }, { data: summary }] = await Promise.all([
+  const [{ data: pend }, { data: done }, { data: orders }, { data: summary }, { data: dueDrafts }] = await Promise.all([
     s.supabase.from("delivery_board_overview").select("*").eq("org_id", org).eq("status", "pendiente").order("position").order("created_at").limit(500),
     s.supabase.from("delivery_board_overview").select("*").eq("org_id", org).eq("status", "entregado").order("delivered_on", { ascending: false }).order("position").limit(1000),
     s.supabase.from("purchase_orders_overview").select("id, bac_number, display_number, customer_name, dependencia, issue_date, status")
       .eq("org_id", org).not("status", "in", "(anulada,cerrada,borrador,completada)").order("issue_date", { ascending: false }).limit(300),
     s.supabase.from("po_delivery_summary").select("purchase_order_id, delivered_pct, due_date, is_late").eq("org_id", org),
+    s.supabase.from("remito_drafts").select("id, title").eq("org_id", org).lte("scheduled_for", todayAr()).order("scheduled_for").limit(10),
   ]);
   const pending = (pend ?? []) as BoardItem[];
   const delivered = (done ?? []) as BoardItem[];
@@ -69,6 +70,13 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
         <Fact icon={CheckCircle2} value={thisWeek} label="entregadas esta semana" tone="accent" />
         <Fact icon={PackageSearch} value={missing.length} label="OC sin agendar" tone={missing.length ? "warn" : undefined} sub={missing.length ? "órdenes con mercadería pendiente que no están en la lista" : "todo agendado"} href="/entregas/pendientes?ver=sin-agendar" />
       </div>
+
+      {(dueDrafts ?? []).length > 0 && (
+        <div className="mb-4 rounded-2xl border border-warn/30 bg-warn-soft/40 px-4 py-3 text-sm">
+          <p className="font-semibold">Remitos programados para hoy</p>
+          <ul className="mt-1 space-y-0.5">{(dueDrafts ?? []).map((d) => <li key={d.id}><Link href={`/remitos?borrador=${d.id}`} className="underline-offset-2 hover:underline">{d.title} → emitir e imprimir</Link></li>)}</ul>
+        </div>
+      )}
 
       {noAddress > 0 && ver === "llevar" && <p className="-mt-2 mb-4 text-xs text-warn">{noAddress} lugar{noAddress === 1 ? "" : "es"} sin dirección: abrí «⋯ → Editar» para cargarla.</p>}
 

@@ -3,7 +3,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import QRCode from "qrcode";
-import { ClipboardPaste, FileText, Link2, Loader2, Plus, Save, Search, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarClock, ClipboardPaste, FileText, Link2, Loader2, Plus, Save, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
 import { RemitoSheet } from "@/components/remito/remito-sheet";
@@ -13,7 +13,7 @@ import { formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
 
 const num = (v: string) => Number(parseArNumber(v) ?? 0);
-import { emitRemito, findOrderForRemito, readPastedList, searchProducts, usualForPlace, type OrderForRemito } from "./actions";
+import { deleteRemitoDraft, emitRemito, findOrderForRemito, readPastedList, saveRemitoDraft, searchProducts, usualForPlace, type OrderForRemito } from "./actions";
 import { bestUsual, itemKey, type UsualItem } from "@/lib/usual-items";
 import { matchPlace } from "@/lib/remito-list";
 
@@ -36,27 +36,62 @@ const uid = () => Math.random().toString(36).slice(2);
 const label = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-subtle";
 const field = "h-10 w-full rounded-xl border border-card-border bg-field px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 
-export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
-  places: PlaceOption[]; issuer: RemitoIssuer; nowDate: string; nowTime: string; initialOc?: string;
+export type DraftPayload = {
+  pick: string; rec: { name: string; address: string; cuit: string; iva: string }; placeId?: string; customerId?: string; savePlace: boolean;
+  provisional: boolean; rows: Row[]; notes: string; manualOc: string; ocQ: string; oc: OrderForRemito | null; registerDelivery: boolean; priced: boolean; pct: string;
+};
+export type RemitoDraft = { id: string; scheduled_for: string | null; payload: Partial<DraftPayload> };
+
+export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft }: {
+  places: PlaceOption[]; issuer: RemitoIssuer; nowDate: string; nowTime: string; initialOc?: string; draft?: RemitoDraft | null;
 }) {
   const router = useRouter();
-  const [pick, setPick] = React.useState("");
-  const [rec, setRec] = React.useState({ name: "", address: "", cuit: "", iva: "" });
-  const [placeId, setPlaceId] = React.useState<string | undefined>();
-  const [customerId, setCustomerId] = React.useState<string | undefined>();
-  const [savePlace, setSavePlace] = React.useState(false);
+  const d = draft?.payload;
+  const [pick, setPick] = React.useState(d?.pick ?? "");
+  const [rec, setRec] = React.useState(d?.rec ?? { name: "", address: "", cuit: "", iva: "" });
+  const [placeId, setPlaceId] = React.useState<string | undefined>(d?.placeId);
+  const [customerId, setCustomerId] = React.useState<string | undefined>(d?.customerId);
+  const [savePlace, setSavePlace] = React.useState(d?.savePlace ?? false);
   const [date, setDate] = React.useState(nowDate);
   const [time, setTime] = React.useState(nowTime);
-  const [provisional, setProvisional] = React.useState(true);
-  const [rows, setRows] = React.useState<Row[]>([]);
-  const [notes, setNotes] = React.useState("");
-  const [manualOc, setManualOc] = React.useState("");
-  const [ocQ, setOcQ] = React.useState(initialOc ?? "");
-  const [oc, setOc] = React.useState<OrderForRemito | null>(null);
+  const [provisional, setProvisional] = React.useState(d?.provisional ?? true);
+  const [rows, setRows] = React.useState<Row[]>(d?.rows ?? []);
+  const [notes, setNotes] = React.useState(d?.notes ?? "");
+  const [manualOc, setManualOc] = React.useState(d?.manualOc ?? "");
+  const [ocQ, setOcQ] = React.useState(d?.ocQ ?? initialOc ?? "");
+  const [oc, setOc] = React.useState<OrderForRemito | null>(d?.oc ?? null);
   const [ocBusy, setOcBusy] = React.useState(false);
-  const [registerDelivery, setRegisterDelivery] = React.useState(true);
-  const [priced, setPriced] = React.useState(false);
-  const [pct, setPct] = React.useState("");
+  const [registerDelivery, setRegisterDelivery] = React.useState(d?.registerDelivery ?? true);
+  const [priced, setPriced] = React.useState(d?.priced ?? false);
+  const [pct, setPct] = React.useState(d?.pct ?? "");
+
+  // Borrador: se guarda solo mientras armás el remito; lo seguís desde otro dispositivo o lo programás para un día
+  const draftId = React.useRef<string | null>(draft?.id ?? null);
+  const emitted = React.useRef(false);
+  const [scheduled, setScheduled] = React.useState(draft?.scheduled_for ?? "");
+  const [savedAt, setSavedAt] = React.useState<string | null>(draft ? "abierto" : null);
+  const payloadJson = JSON.stringify({ pick, rec, placeId, customerId, savePlace, provisional, rows, notes, manualOc, ocQ, oc, registerDelivery, priced, pct } satisfies DraftPayload);
+  const lastSaved = React.useRef(draft ? JSON.stringify({ ...draft.payload }) + (draft.scheduled_for ?? "") : "");
+  React.useEffect(() => {
+    const p = JSON.parse(payloadJson) as DraftPayload;
+    const started = p.rec.name.trim() || p.rows.some((r) => r.description.trim());
+    if (!started || emitted.current) return;
+    const sig = payloadJson + scheduled;
+    if (sig === lastSaved.current) return;
+    const t = setTimeout(async () => {
+      if (emitted.current) return;
+      const n = p.rows.filter((r) => r.description.trim()).length;
+      const r = await saveRemitoDraft({ id: draftId.current, title: `${p.rec.name.trim() || "Sin destinatario"} · ${n} producto${n === 1 ? "" : "s"}`, scheduled_for: scheduled || null, payload: p });
+      if (!r.ok || emitted.current) return;
+      lastSaved.current = sig;
+      if (draftId.current !== r.id) {
+        draftId.current = r.id;
+        window.history.replaceState(null, "", `/remitos?borrador=${r.id}`);
+      }
+      setSavedAt(new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }));
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [payloadJson, scheduled]);
   const [qr, setQr] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [paste, setPaste] = React.useState<string | null>(null);
@@ -143,14 +178,15 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
 
   const auto = React.useRef(false);
   React.useEffect(() => {
-    if (initialOc && !auto.current) { auto.current = true; void loadOc(initialOc); }
-  }, [initialOc, loadOc]);
+    if (initialOc && !draft && !auto.current) { auto.current = true; void loadOc(initialOc); }
+  }, [initialOc, loadOc, draft]);
 
   const clearOc = () => { setOc(null); setOcQ(""); setRows((r) => r.filter((x) => !x.purchase_order_item_id)); };
   const setRow = (key: string, k: keyof Row, v: string) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
 
   const submit = async () => {
     setSaving(true);
+    emitted.current = true;
     const r = await emitRemito({
       recipient_name: rec.name, recipient_address: rec.address, recipient_cuit: rec.cuit, recipient_iva: rec.iva,
       place_id: placeId ?? "", customer_id: customerId ?? "", purchase_order_id: oc?.id ?? "",
@@ -158,7 +194,8 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
       items: rows.map((x) => ({ description: x.description, quantity: x.quantity, detail: x.detail, unit_price: priced ? x.price : "", purchase_order_item_id: x.purchase_order_item_id ?? "", product_id: x.product_id ?? "" })),
     });
     setSaving(false);
-    if (!r.ok) return toast.error(r.error);
+    if (!r.ok) { emitted.current = false; return toast.error(r.error); }
+    if (draftId.current) void deleteRemitoDraft(draftId.current);
     toast.success("Remito emitido");
     router.push(`/remitos/${r.id}?nuevo=1`);
   };
@@ -352,8 +389,20 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc }: {
 
       <div className="fixed inset-x-0 z-30 border-t border-card-border bg-surface/90 px-4 py-3 backdrop-blur" style={{ bottom: "var(--bottom-nav, 0px)" }}>
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <p className="truncate text-xs text-fg-subtle">{ready ? `${filled.length} ${filled.length === 1 ? "producto" : "productos"} para ${rec.name}` : "Completá el destinatario y agregá productos"}</p>
-          <Button onClick={submit} loading={saving} disabled={!ready}><FileText /> Emitir remito</Button>
+          <div className="min-w-0">
+            <p className="truncate text-xs text-fg-subtle">{ready ? `${filled.length} ${filled.length === 1 ? "producto" : "productos"} para ${rec.name}` : "Completá el destinatario y agregá productos"}</p>
+            {savedAt && <p className="truncate text-[11px] text-fg-subtle">{savedAt === "abierto" ? "Borrador abierto" : `Borrador guardado ${savedAt}`} · lo seguís desde cualquier dispositivo</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-fg-muted" title="Lo dejás armado y ese día aparece listo para emitir e imprimir">
+              <CalendarClock className="size-4" /><span className="hidden sm:inline">Programar</span>
+              <input type="date" value={scheduled} min={nowDate} onChange={(e) => setScheduled(e.target.value)} className="h-9 rounded-lg border border-card-border bg-field px-2 text-xs" />
+            </label>
+            {scheduled && savedAt && savedAt !== "abierto"
+              ? <Button variant="secondary" onClick={() => { toast.success(`Queda programado para el ${scheduled.split("-").reverse().join("/")}`); router.push("/remitos"); }}>Listo</Button>
+              : null}
+            <Button onClick={submit} loading={saving} disabled={!ready}><FileText /> Emitir</Button>
+          </div>
         </div>
       </div>
     </div>

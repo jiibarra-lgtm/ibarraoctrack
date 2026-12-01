@@ -122,9 +122,11 @@ function ItemLines({ lines, muted }: { lines: DeliveryLine[]; muted?: boolean })
   );
 }
 
-export function ItemDialog({ item, trigger }: { item?: BoardItem; trigger: React.ReactNode }) {
+export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { item?: BoardItem; trigger?: React.ReactNode; open?: boolean; onOpenChange?: (v: boolean) => void }) {
   const router = useRouter();
-  const [open, setOpen] = React.useState(false);
+  const [openState, setOpenState] = React.useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (v: boolean) => { setOpenState(v); onOpenChange?.(v); };
   const [f, setF] = React.useState({ place: item?.place ?? "", address: item?.address ?? "", note: item?.note ?? "", oc_text: item?.oc_text ?? "" });
   const [busy, setBusy] = React.useState(false);
   const save = async () => {
@@ -139,7 +141,7 @@ export function ItemDialog({ item, trigger }: { item?: BoardItem; trigger: React
   };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent title={item ? "Editar entrega" : "Nueva entrega pendiente"} description="Si ponés el número de OC (ej. 417-14591-OC26) se vincula sola con la orden.">
         <div className="grid gap-3">
           <label className="grid gap-1 text-xs text-fg-muted">Organismo / lugar<Input id="board-place" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} placeholder="H. Gral. Agudos Dr. Parmenio Piñero" /></label>
@@ -171,9 +173,9 @@ export function AddOrderButton({ poId }: { poId: string }) {
       const r = await safeAction(() => addOrderToBoard(poId));
       setBusy(false);
       if (!r.ok) { if (r.error) toast.error(r.error); return; }
-      toast.success("Agregada a pendientes");
+      toast.success("Agendada en Para llevar");
       router.refresh();
-    }}>{!busy && <Plus />} A la hoja de ruta</Button>
+    }}>{!busy && <Plus />} Agendar</Button>
   );
 }
 

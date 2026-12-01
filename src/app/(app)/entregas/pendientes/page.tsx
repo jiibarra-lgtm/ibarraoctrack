@@ -1,20 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CheckCircle2, ClipboardList, PackageSearch, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, MapPin, PackageSearch } from "lucide-react";
 import { requireOrg, canWrite } from "@/lib/session";
-import { Card, CardHeader, PageHeader } from "@/components/ui/primitives";
-import { Stat } from "@/components/ui/stat";
+import { PageHeader } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
-import { AddOrderButton, BoardList, NewItemButton, type BoardItem } from "./board-ui";
+import { AddOrderButton, NewItemButton, type BoardItem } from "./board-ui";
+import { RouteList } from "./route-ui";
 
-export const metadata: Metadata = { title: "Entregas pendientes" };
+export const metadata: Metadata = { title: "Para llevar" };
 
-const weekAgo = () => new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+const todayAr = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("es-AR", { month: "long", year: "numeric", timeZone: "UTC" });
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\b(h|htal|hosp|hospital|gral|general|agudos|dr|de|del|la|el)\b\.?/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
-export default async function DeliveryBoardPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
+export default async function DeliveryBoardPage({ searchParams }: { searchParams: Promise<{ ver?: string; mes?: string }> }) {
   const sp = await searchParams;
   const s = await requireOrg();
   const org = s.org.org_id;
@@ -28,77 +29,114 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
   ]);
   const pending = (pend ?? []) as BoardItem[];
   const delivered = (done ?? []) as BoardItem[];
+  const today = todayAr();
 
-  // OC con entregas pendientes que no están en la hoja de ruta
+  // OC cargadas con entregas pendientes que no están en la lista
   const onBoard = new Set(pending.flatMap((i) => i.oc_refs));
   const sum = new Map((summary ?? []).map((x) => [x.purchase_order_id as string, x]));
   const missing = ((orders ?? []) as { id: string; bac_number: string | null; display_number: string | null; customer_name: string | null; dependencia: string | null; issue_date: string | null }[])
-    .filter((o) => Number(sum.get(o.id)?.delivered_pct ?? 0) < 100 && !(o.bac_number && onBoard.has(o.bac_number.toUpperCase())));
+    .filter((o) => Number(sum.get(o.id)?.delivered_pct ?? 0) < 100 && !(o.bac_number && onBoard.has(o.bac_number.toUpperCase())))
+    .sort((a, b) => Number(!!sum.get(b.id)?.is_late) - Number(!!sum.get(a.id)?.is_late) || String(sum.get(a.id)?.due_date ?? "9").localeCompare(String(sum.get(b.id)?.due_date ?? "9")));
 
-  // Entregados por mes
+  const ver = sp.ver === "entregado" || sp.ver === "sin-agendar" ? sp.ver : "llevar";
   const months = [...new Set(delivered.map((i) => (i.delivered_on ?? "").slice(0, 7)).filter(Boolean))];
-  const mes = sp.mes && months.includes(sp.mes) ? sp.mes : sp.mes === "todos" ? "todos" : months[0] ?? "todos";
+  const mes = sp.mes === "todos" ? "todos" : sp.mes && months.includes(sp.mes) ? sp.mes : months[0] ?? "todos";
   const shownDelivered = mes === "todos" ? delivered : delivered.filter((i) => i.delivered_on?.startsWith(mes));
-  const since = weekAgo();
-  const thisWeek = delivered.filter((i) => i.delivered_on && i.delivered_on > since).length;
-  const linked = pending.filter((i) => i.orders.length).length;
-  const noDoc = pending.reduce((a, i) => a + (i.missing?.length ?? 0), 0);
+
+  // Resumen en palabras
+  const places = new Set(pending.map((i) => fold(i.place))).size;
+  const late = pending.filter((i) => i.orders.some((o) => Number(o.delivered_pct ?? 0) < 100 && o.due_date && o.due_date < today)).length;
+  const noAddress = new Set(pending.filter((i) => !i.address).map((i) => fold(i.place))).size;
+  const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10);
+  const thisWeek = delivered.filter((i) => i.delivered_on && i.delivered_on > weekAgo).length;
+
+  const tabs = [
+    { k: "llevar", label: "Para llevar", n: pending.length },
+    { k: "entregado", label: "Ya entregado", n: delivered.length },
+    { k: "sin-agendar", label: "OC sin agendar", n: missing.length, warn: missing.length > 0 },
+  ];
 
   return (
     <>
-      <PageHeader title="Para llevar"
-        description="Tu lista de entregas: qué hay que llevar a cada lugar. Tildá cuando lo llevaste. Si la tarjeta tiene el número de OC, se vincula sola con la orden."
-        actions={edit && <NewItemButton />} />
+      <PageHeader title="Para llevar" description="Lo que tenés que entregar, agrupado por lugar y ordenado por urgencia. Cuando lo llevás, tocá «Entregado»." actions={edit && <NewItemButton />} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat icon={Truck} label="Pendientes de entregar" value={String(pending.length)} sub={`${linked} vinculadas · a ${noDoc} les falta el documento de la OC`} />
-        <Stat icon={PackageSearch} label="OC sin entregar que faltan acá" value={String(missing.length)} tone={missing.length ? "warn" : undefined} sub="abajo las podés sumar" />
-        <Stat icon={CheckCircle2} label="Entregados últimos 7 días" value={String(thisWeek)} tone="accent" />
-        <Stat icon={ClipboardList} label="Entregados en total" value={String(delivered.length)} sub={delivered.length ? `desde ${formatDate(delivered[delivered.length - 1].delivered_on!)}` : undefined} />
+      {/* Resumen en una línea */}
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Fact icon={MapPin} value={places} label={places === 1 ? "lugar para visitar" : "lugares para visitar"} sub={`${pending.length} entregas`} />
+        <Fact icon={AlertTriangle} value={late} label={late === 1 ? "entrega atrasada" : "entregas atrasadas"} tone={late ? "danger" : undefined} sub={late ? "están arriba de todo" : "ninguna fuera de plazo"} />
+        <Fact icon={CheckCircle2} value={thisWeek} label="entregadas esta semana" tone="accent" />
+        <Fact icon={PackageSearch} value={missing.length} label="OC sin agendar" tone={missing.length ? "warn" : undefined} sub={missing.length ? "órdenes con mercadería pendiente que no están en la lista" : "todo agendado"} href="/entregas/pendientes?ver=sin-agendar" />
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <Card className="self-start overflow-hidden">
-          <CardHeader title={`Para llevar (${pending.length})`} description="Marcá «Entregado» con la fecha cuando lo lleves. Tocando la dirección se abre el mapa." />
-          <BoardList items={pending} canEdit={edit} empty="No hay entregas pendientes." />
-        </Card>
+      {noAddress > 0 && ver === "llevar" && <p className="-mt-2 mb-4 text-xs text-warn">{noAddress} lugar{noAddress === 1 ? "" : "es"} sin dirección: abrí «⋯ → Editar» para cargarla.</p>}
 
-        <Card className="self-start overflow-hidden">
-          <CardHeader title={`Ya entregados (${shownDelivered.length})`} description="Por mes de entrega" />
-          <div className="flex flex-wrap gap-1.5 px-4 pb-3 sm:px-5">
+      {/* Pestañas */}
+      <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-field p-1">
+        {tabs.map((t) => (
+          <Link key={t.k} href={`/entregas/pendientes${t.k === "llevar" ? "" : `?ver=${t.k}`}`}
+            className={cn("flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium", ver === t.k ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg")}>
+            {t.label}
+            <span className={cn("rounded-full px-1.5 text-xs tabular-nums", t.warn ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-subtle")}>{t.n}</span>
+          </Link>
+        ))}
+      </div>
+
+      {ver === "llevar" && <RouteList items={pending} canEdit={edit} mode="pendiente" />}
+
+      {ver === "entregado" && (
+        <>
+          <div className="mb-3 flex flex-wrap gap-1.5">
             {[...months.slice(0, 8), "todos"].map((k) => (
-              <Link key={k} href={`/entregas/pendientes?mes=${k}`} className={cn("rounded-full px-3 py-1 text-xs font-medium capitalize", mes === k ? "bg-primary text-primary-fg" : "bg-field text-fg-muted hover:text-fg")}>
+              <Link key={k} href={`/entregas/pendientes?ver=entregado&mes=${k}`} className={cn("rounded-full px-3 py-1 text-xs font-medium capitalize", mes === k ? "bg-primary text-primary-fg" : "bg-field text-fg-muted hover:text-fg")}>
                 {k === "todos" ? "Todos" : monthName(k)}
               </Link>
             ))}
           </div>
-          <BoardList items={shownDelivered} canEdit={edit} empty="No hay entregas en este mes." />
-        </Card>
-      </div>
+          <RouteList items={shownDelivered} canEdit={edit} mode="entregado" />
+        </>
+      )}
 
-      {missing.length > 0 && (
-        <Card className="mt-5 overflow-hidden">
-          <CardHeader title="OC cargadas que todavía no están en esta lista" description="Están cargadas en el sistema y todavía no se entregaron completas. Sumalas para no olvidarlas." />
-          <ul className="divide-y divide-border">
-            {missing.slice(0, 60).map((o) => {
-              const x = sum.get(o.id);
-              return (
-                <li key={o.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm sm:px-5">
-                  <Link href={`/ordenes/${o.id}?tab=entregas`} className="min-w-0 flex-1 hover:underline">
-                    <span className="font-medium">{o.bac_number ?? o.display_number}</span>
-                    <span className="text-fg-subtle"> · {o.dependencia || o.customer_name}{o.issue_date ? ` · ${formatDate(o.issue_date)}` : ""}</span>
-                  </Link>
-                  <span className={cn("text-xs", x?.is_late ? "text-danger" : "text-fg-subtle")}>
-                    {Math.round(Number(x?.delivered_pct ?? 0))}% entregado{x?.due_date ? ` · vence ${formatDate(x.due_date as string)}` : ""}
-                  </span>
-                  <CopyButton text={String(o.bac_number ?? o.display_number)} />
-                  {edit && <AddOrderButton poId={o.id} />}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+      {ver === "sin-agendar" && (
+        <div className="overflow-hidden rounded-2xl border border-card-border bg-surface">
+          <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-5">Órdenes cargadas que todavía tienen mercadería por entregar y no están en tu lista. Tocá <b>Agendar</b> y se suman a «Para llevar» con sus productos.</p>
+          {!missing.length ? <p className="px-5 py-10 text-center text-sm text-fg-muted">Todas las órdenes pendientes están agendadas.</p> : (
+            <ul className="divide-y divide-border">
+              {missing.slice(0, 80).map((o) => {
+                const x = sum.get(o.id);
+                const pct = Math.round(Number(x?.delivered_pct ?? 0));
+                return (
+                  <li key={o.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+                    <Link href={`/ordenes/${o.id}?tab=entregas`} className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{o.dependencia || o.customer_name}</span>
+                      <span className="flex items-center gap-1 font-mono text-xs text-fg-subtle">{o.bac_number ?? o.display_number}</span>
+                    </Link>
+                    <span className={cn("text-xs", x?.is_late ? "font-semibold text-danger" : "text-fg-subtle")}>
+                      {x?.is_late ? "Atrasada · " : ""}{pct}% entregado{x?.due_date ? ` · vence ${formatDate(x.due_date as string)}` : ""}
+                    </span>
+                    <CopyButton text={String(o.bac_number ?? o.display_number)} />
+                    {edit && <AddOrderButton poId={o.id} />}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       )}
     </>
   );
+}
+
+function Fact({ icon: I, value, label, sub, tone, href }: { icon: React.ElementType; value: number; label: string; sub?: string; tone?: "danger" | "warn" | "accent"; href?: string }) {
+  const body = (
+    <>
+      <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", tone === "danger" ? "bg-danger-soft text-danger" : tone === "warn" ? "bg-warn-soft text-warn" : tone === "accent" ? "bg-accent-soft text-accent" : "bg-field text-fg-muted")}><I className="size-[18px]" /></span>
+      <span className="min-w-0">
+        <span className="block text-2xl font-semibold leading-none tabular-nums">{value}</span>
+        <span className="mt-1 block text-xs font-medium">{label}</span>
+        {sub && <span className="block text-[11px] leading-tight text-fg-subtle">{sub}</span>}
+      </span>
+    </>
+  );
+  const cls = "flex items-start gap-3 rounded-2xl border border-card-border bg-surface p-3.5";
+  return href ? <Link href={href} className={cn(cls, "hover:bg-surface-2/60")}>{body}</Link> : <div className={cls}>{body}</div>;
 }

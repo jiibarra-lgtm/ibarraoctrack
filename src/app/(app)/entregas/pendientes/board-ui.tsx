@@ -6,13 +6,13 @@ import { toast } from "sonner";
 import { Check, MapPin, Pencil, Plus, Search, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlays";
-import { Badge, Input, Textarea } from "@/components/ui/primitives";
+import { Badge, Input } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/format";
 import { safeAction } from "@/lib/safe-action";
 import { CopyButton } from "@/components/copy-button";
 import { RemindMeButton } from "@/components/reminders";
 import { cn } from "@/lib/utils";
-import { lineQty, parseDeliveryNote, type DeliveryLine } from "@/lib/delivery-items";
+import { lineQty, type DeliveryLine } from "@/lib/delivery-items";
 import { addOrderToBoard, deleteBoardItem, saveBoardItem, setBoardStatus } from "./actions";
 
 export type BoardOrder = { id: string; number: string; customer: string | null; delivered_pct: number | null; status: string; due_date: string | null };
@@ -122,37 +122,95 @@ function ItemLines({ lines, muted }: { lines: DeliveryLine[]; muted?: boolean })
   );
 }
 
+type EditRow = { key: string; qty: string; product: string };
+const rid = () => Math.random().toString(36).slice(2, 9);
+const rowsFrom = (item?: BoardItem): EditRow[] => {
+  if (item?.items?.length) return item.items.map((l) => ({ key: rid(), qty: lineQty(l), product: [l.product, l.note].filter(Boolean).join(" ") }));
+  if (item?.note?.trim()) return [{ key: rid(), qty: "", product: item.note.trim() }];
+  return [{ key: rid(), qty: "", product: "" }];
+};
+
+/**
+ * Cambiar o crear una entrega: a dónde, qué llevar (un producto por renglón, con su cantidad) y la OC.
+ * Letra y botones grandes, sin abreviaturas.
+ */
 export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { item?: BoardItem; trigger?: React.ReactNode; open?: boolean; onOpenChange?: (v: boolean) => void }) {
   const router = useRouter();
   const [openState, setOpenState] = React.useState(false);
   const open = openProp ?? openState;
-  const setOpen = (v: boolean) => { setOpenState(v); onOpenChange?.(v); };
-  const [f, setF] = React.useState({ place: item?.place ?? "", address: item?.address ?? "", note: item?.note ?? "", oc_text: item?.oc_text ?? "" });
-  const [busy, setBusy] = React.useState(false);
+  const [f, setF] = React.useState({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" });
+  const [rows, setRows] = React.useState<EditRow[]>(() => rowsFrom(item));
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [askDel, setAskDel] = React.useState(false);
+  const setOpen = (v: boolean) => {
+    setOpenState(v); onOpenChange?.(v);
+    if (v) { setF({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" }); setRows(rowsFrom(item)); setAskDel(false); }
+  };
+  const setRow = (key: string, k: "qty" | "product", v: string) => setRows((r) => r.map((x) => (x.key === key ? { ...x, [k]: v } : x)));
+  const note = rows.filter((r) => r.product.trim() || r.qty.trim()).map((r) => `${r.qty.trim()} ${r.product.trim()}`.trim()).join(" - ");
   const save = async () => {
-    setBusy(true);
-    const r = await safeAction(() => saveBoardItem({ id: item?.id ?? "", ...f }));
-    setBusy(false);
+    setBusy("save");
+    const r = await safeAction(() => saveBoardItem({ id: item?.id ?? "", ...f, note }));
+    setBusy(null);
     if (!r.ok) { if (r.error) toast.error(r.error); return; }
-    toast.success(item ? "Guardado" : "Agregado a pendientes");
+    toast.success(item ? "Cambios guardados" : "Entrega agregada a Para llevar");
     setOpen(false);
-    if (!item) setF({ place: "", address: "", note: "", oc_text: "" });
     router.refresh();
   };
+  const del = async () => {
+    if (!item) return;
+    setBusy("del");
+    const r = await safeAction(() => deleteBoardItem(item.id));
+    setBusy(null);
+    if (!r.ok) { if (r.error) toast.error(r.error); return; }
+    toast.success("Entrega borrada");
+    setOpen(false);
+    router.refresh();
+  };
+  const lbl = "grid gap-1.5 text-[15px] font-semibold text-fg";
+  const big = "h-12 text-base";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent title={item ? "Editar entrega" : "Nueva entrega pendiente"} description="Si ponés el número de OC (ej. 417-14591-OC26) se vincula sola con la orden.">
-        <div className="grid gap-3">
-          <label className="grid gap-1 text-xs text-fg-muted">Organismo / lugar<Input id="board-place" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} placeholder="H. Gral. Agudos Dr. Parmenio Piñero" /></label>
-          <label className="grid gap-1 text-xs text-fg-muted">Dirección<Input id="board-address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Varela 1301" /></label>
-          <label className="grid gap-1 text-xs text-fg-muted">Qué llevar<Textarea id="board-note" rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="600 cajas de toallas de papel - 15x5 detergente" />
-            <span className="text-[11px] text-fg-subtle">Separá los productos con « - ». Se guardan uno por renglón:</span></label>
-          {f.note.trim() && <ItemLines lines={parseDeliveryNote(f.note)} muted />}
-          <label className="grid gap-1 text-xs text-fg-muted">OC<Input id="board-oc" value={f.oc_text} onChange={(e) => setF({ ...f, oc_text: e.target.value })} placeholder="426-19261-oc26" /></label>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>
-            <Button loading={busy} disabled={!f.place.trim()} onClick={save}>Guardar</Button>
+      <DialogContent title={item ? "Cambiar esta entrega" : "Nueva entrega"} className="max-h-[84vh] max-w-xl overflow-y-auto">
+        <div className="grid gap-5">
+          <label className={lbl}>¿A dónde hay que llevarlo?
+            <Input value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} placeholder="Ej.: Hospital Piñero" className={big} />
+          </label>
+          <label className={lbl}>Dirección
+            <Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Ej.: Varela 1301" className={big} />
+          </label>
+
+          <div className="grid gap-2">
+            <p className="text-[15px] font-semibold">¿Qué hay que llevar?</p>
+            <div className="grid grid-cols-[6.5rem_1fr_2.75rem] gap-2 px-0.5 text-xs font-medium text-fg-muted"><span>Cantidad</span><span>Producto</span><span /></div>
+            {rows.map((r) => (
+              <div key={r.key} className="grid grid-cols-[6.5rem_1fr_2.75rem] items-center gap-2">
+                <Input value={r.qty} onChange={(e) => setRow(r.key, "qty", e.target.value)} placeholder="150" inputMode="text" className={cn(big, "text-right font-semibold tabular-nums")} />
+                <Input value={r.product} onChange={(e) => setRow(r.key, "product", e.target.value)} placeholder="Cajas de toallas de papel" className={big} />
+                <button type="button" aria-label="Sacar este producto" onClick={() => setRows((x) => (x.length > 1 ? x.filter((y) => y.key !== r.key) : [{ key: rid(), qty: "", product: "" }]))}
+                  className="grid size-11 place-items-center rounded-xl text-fg-subtle hover:bg-danger-soft hover:text-danger"><Trash2 className="size-5" /></button>
+              </div>
+            ))}
+            <Button type="button" variant="secondary" className="h-11 justify-self-start text-[15px]" onClick={() => setRows((x) => [...x, { key: rid(), qty: "", product: "" }])}><Plus /> Agregar otro producto</Button>
+          </div>
+
+          <label className={lbl}>Número de orden de compra <span className="text-xs font-normal text-fg-muted">(si tiene; se vincula sola con la OC)</span>
+            <Input value={f.oc_text} onChange={(e) => setF({ ...f, oc_text: e.target.value })} placeholder="Ej.: 426-19261-OC26" className={big} />
+          </label>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center">
+            {item && (askDel ? (
+              <span className="flex flex-wrap items-center gap-2 text-sm">
+                ¿Seguro que la querés borrar?
+                <Button variant="ghost" className="h-11 text-danger" loading={busy === "del"} onClick={del}>Sí, borrar</Button>
+                <Button variant="ghost" className="h-11" onClick={() => setAskDel(false)}>No</Button>
+              </span>
+            ) : <Button variant="ghost" className="h-11 text-fg-muted sm:mr-auto" onClick={() => setAskDel(true)}><Trash2 /> Borrar entrega</Button>)}
+            <div className="flex gap-2 sm:ml-auto">
+              <Button variant="secondary" className="h-12 flex-1 text-base sm:flex-none" onClick={() => setOpen(false)}>Cancelar</Button>
+              <Button className="h-12 flex-1 text-base sm:flex-none" loading={busy === "save"} disabled={!f.place.trim()} onClick={save}>{busy !== "save" && <Check />} Guardar</Button>
+            </div>
           </div>
         </div>
       </DialogContent>

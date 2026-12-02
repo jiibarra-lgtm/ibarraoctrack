@@ -3,16 +3,16 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarDays, Check, FileText, MapPin, MoreHorizontal, Pencil, Search, Trash2, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, FileText, MapPin, Pencil, Search, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/overlays";
+import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Input } from "@/components/ui/primitives";
 import { RemindMeButton } from "@/components/reminders";
 import { formatDate } from "@/lib/format";
 import { safeAction } from "@/lib/safe-action";
 import { lineQty } from "@/lib/delivery-items";
 import { cn } from "@/lib/utils";
-import { deleteBoardItem, setBoardStatus } from "./actions";
+import { setBoardStatus } from "./actions";
 import { ItemDialog, type BoardItem } from "./board-ui";
 
 const todayAr = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -74,10 +74,10 @@ export function RouteList({ items, canEdit, mode }: { items: BoardItem[]; canEdi
               <section className={cn("overflow-hidden rounded-2xl border bg-surface", g.worst.level === "late" ? "border-danger/50" : g.worst.level === "soon" ? "border-warn/50" : "border-card-border")}>
                 <header className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-border px-4 py-3 sm:px-5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[15px] font-semibold leading-tight">{g.place}</p>
+                    <p className="text-lg font-semibold leading-tight">{g.place}</p>
                     {g.address
-                      ? <a href={mapsUrl(g.address)} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-brand hover:underline"><MapPin className="size-3.5" /> {g.address} · abrir mapa</a>
-                      : <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-warn"><MapPin className="size-3.5" /> Sin dirección: tocá Editar para cargarla</span>}
+                      ? <a href={mapsUrl(g.address)} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm text-brand hover:underline"><MapPin className="size-4" /> {g.address} · ver en el mapa</a>
+                      : <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-warn"><MapPin className="size-3.5" /> Sin dirección: tocá «Cambiar» para cargarla</span>}
                   </div>
                   {mode === "pendiente" && g.worst.label && (
                     <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", g.worst.level === "late" ? "bg-danger-soft text-danger" : g.worst.level === "soon" ? "bg-warn-soft text-warn" : "bg-field text-fg-muted")}>{g.worst.label}</span>
@@ -99,7 +99,7 @@ export function RouteList({ items, canEdit, mode }: { items: BoardItem[]; canEdi
 function Entry({ item, canEdit, today }: { item: BoardItem; canEdit: boolean; today: string }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [dateOpen, setDateOpen] = React.useState(false);
+  const [doneOpen, setDoneOpen] = React.useState(false);
   const [editOpen, setEditOpen] = React.useState(false);
   const [date, setDate] = React.useState(today);
   const pending = item.status === "pendiente";
@@ -113,6 +113,19 @@ function Entry({ item, canEdit, today }: { item: BoardItem; canEdit: boolean; to
     router.refresh();
   };
   const lines = item.items?.length ? item.items : null;
+  /** Marca entregado y deja deshacer por unos segundos. */
+  const mark = async (d: string, k = "ok") => {
+    setBusy(k);
+    const r = await safeAction(() => setBoardStatus(item.id, "entregado", d));
+    setBusy(null);
+    if (!r.ok) { if (r.error) toast.error(r.error); return; }
+    setDoneOpen(false);
+    toast.success(d === today ? `Listo: ${item.place} entregado hoy` : `Listo: entregado el ${formatDate(d)}`, {
+      duration: 8000,
+      action: { label: "Deshacer", onClick: async () => { await safeAction(() => setBoardStatus(item.id, "pendiente")); router.refresh(); } },
+    });
+    router.refresh();
+  };
   const ocNumber = item.orders[0]?.number ?? item.missing?.[0]?.number ?? null;
 
   return (
@@ -121,8 +134,8 @@ function Entry({ item, canEdit, today }: { item: BoardItem; canEdit: boolean; to
       {lines ? (
         <ul className="space-y-1">
           {lines.map((l, k) => (
-            <li key={k} className="flex items-baseline gap-3 text-[15px]">
-              <span className="min-w-16 shrink-0 text-right font-semibold tabular-nums">{lineQty(l) || "—"}</span>
+            <li key={k} className="flex items-baseline gap-3 text-base">
+              <span className="min-w-20 shrink-0 text-right font-bold tabular-nums">{lineQty(l) || "—"}</span>
               <span className="min-w-0 flex-1">{l.product}</span>
               {l.note && <span className="shrink-0 text-xs text-fg-subtle">{l.note}</span>}
             </li>
@@ -152,35 +165,37 @@ function Entry({ item, canEdit, today }: { item: BoardItem; canEdit: boolean; to
         {!pending && item.delivered_on && <span className="text-accent">✓ Entregado el {formatDate(item.delivered_on)}</span>}
       </div>
 
-      {/* Acciones: una principal y el resto en el menú */}
+      {/* Acciones: botones grandes y con texto, a la vista */}
       {canEdit && (
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {pending ? (
-            <Button size="sm" className="h-9 px-4" loading={busy === "ok"} onClick={() => run("ok", () => setBoardStatus(item.id, "entregado", today), "Listo, marcado como entregado hoy")}>{busy !== "ok" && <Check />} Entregado</Button>
+            <Button className="col-span-2 h-12 text-base sm:col-span-1 sm:px-6" onClick={() => { setDate(today); setDoneOpen(true); }}><Check className="size-5" /> Ya lo entregué</Button>
           ) : (
-            <Button size="sm" variant="ghost" loading={busy === "undo"} onClick={() => run("undo", () => setBoardStatus(item.id, "pendiente"), "Volvió a para llevar")}>{busy !== "undo" && <Undo2 />} Volver a para llevar</Button>
+            <Button variant="secondary" className="col-span-2 h-12 text-base sm:col-span-1" loading={busy === "undo"} onClick={() => run("undo", () => setBoardStatus(item.id, "pendiente"), "Volvió a Para llevar")}>{busy !== "undo" && <Undo2 />} No se entregó, volver a Para llevar</Button>
           )}
-          {pending && <Button asChild size="sm" variant="secondary" className="h-9"><Link href={ocNumber ? `/remitos?oc=${encodeURIComponent(ocNumber)}` : "/remitos"}><FileText /> Remito</Link></Button>}
-          {pending && <RemindMeButton variant="ghost" label="" title={`Llevar a ${item.place}`} notes={item.note ?? undefined}
-            link={{ board_id: item.id, order_id: item.orders[0]?.id ?? null, link_path: item.orders[0] ? `/ordenes/${item.orders[0].id}?tab=entregas` : "/entregas/pendientes", link_label: `Entrega: ${item.place}${item.oc_text ? ` · OC ${item.oc_text}` : ""}` }} />}
-          <Menu>
-            <MenuTrigger asChild><Button size="sm" variant="ghost" className="ml-auto" aria-label="Más opciones"><MoreHorizontal /></Button></MenuTrigger>
-            <MenuContent>
-              <MenuItem onSelect={() => setEditOpen(true)}><Pencil /> Editar</MenuItem>
-              {pending && <MenuItem onSelect={() => setDateOpen(true)}><CalendarDays /> Entregado otro día…</MenuItem>}
-              <MenuSeparator />
-              <MenuItem className="text-danger" onSelect={() => { if (window.confirm?.(`¿Borrar la entrega a ${item.place}?`) !== false) void run("del", () => deleteBoardItem(item.id), "Borrada"); }}><Trash2 /> Borrar</MenuItem>
-            </MenuContent>
-          </Menu>
+          <Button variant="secondary" className="h-12 text-base" onClick={() => setEditOpen(true)}><Pencil className="size-5" /> Cambiar</Button>
+          {pending && <Button asChild variant="secondary" className="h-12 text-base"><Link href={ocNumber ? `/remitos?oc=${encodeURIComponent(ocNumber)}` : "/remitos"}><FileText className="size-5" /> Hacer remito</Link></Button>}
+          {pending && <span className="hidden sm:inline-flex"><RemindMeButton variant="ghost" label="" title={`Llevar a ${item.place}`} notes={item.note ?? undefined}
+            link={{ board_id: item.id, order_id: item.orders[0]?.id ?? null, link_path: item.orders[0] ? `/ordenes/${item.orders[0].id}?tab=entregas` : "/entregas/pendientes", link_label: `Entrega: ${item.place}${item.oc_text ? ` · OC ${item.oc_text}` : ""}` }} /></span>}
         </div>
       )}
 
-      <ItemDialog item={item} open={editOpen} onOpenChange={setEditOpen} />
-      <Dialog open={dateOpen} onOpenChange={setDateOpen}>
-        <DialogContent title="¿Qué día lo entregaste?">
-          <div className="flex items-center gap-2">
-            <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="h-10" />
-            <Button loading={busy === "date"} onClick={async () => { await run("date", () => setBoardStatus(item.id, "entregado", date), `Entregado el ${formatDate(date)}`); setDateOpen(false); }}>Guardar</Button>
+      <ItemDialog key={editOpen ? "abierto" : "cerrado"} item={item} open={editOpen} onOpenChange={setEditOpen} />
+      {/* Confirmar entrega: pregunta antes, para no marcar por error */}
+      <Dialog open={doneOpen} onOpenChange={setDoneOpen}>
+        <DialogContent title="¿Ya lo entregaste?" className="max-w-md">
+          <p className="text-base font-semibold">{item.place}</p>
+          {lines ? (
+            <ul className="mt-2 space-y-1 text-[15px]">{lines.slice(0, 8).map((l, k) => <li key={k}><b className="tabular-nums">{lineQty(l)}</b> {l.product}</li>)}</ul>
+          ) : item.note ? <p className="mt-2 whitespace-pre-line text-[15px]">{item.note}</p> : null}
+          <div className="mt-5 grid gap-3">
+            <Button className="h-14 text-lg" loading={busy === "ok"} onClick={async () => { await mark(today); }}>{busy !== "ok" && <Check className="size-5" />} Sí, lo entregué hoy</Button>
+            <div className="flex items-center gap-2 rounded-xl border border-card-border p-2">
+              <span className="pl-1 text-sm text-fg-muted">Fue otro día:</span>
+              <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="h-11 flex-1 text-base" />
+              <Button variant="secondary" className="h-11" loading={busy === "date"} onClick={() => mark(date, "date")}>Guardar</Button>
+            </div>
+            <Button variant="ghost" className="h-11 text-base" onClick={() => setDoneOpen(false)}>Todavía no, cancelar</Button>
           </div>
         </DialogContent>
       </Dialog>

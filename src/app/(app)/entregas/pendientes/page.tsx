@@ -61,7 +61,7 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Para llevar" description="Lo que tenés que entregar, agrupado por lugar y ordenado por urgencia. Cuando lo llevás, tocá «Entregado»." actions={edit && <NewItemButton />} />
+      <PageHeader title="Para llevar" description="Lo que hay que llevar, agrupado por lugar. Lo más urgente está arriba. Cuando lo entregás, tocá «Ya lo entregué»." actions={edit && <NewItemButton />} />
 
       {/* Resumen en una línea */}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">

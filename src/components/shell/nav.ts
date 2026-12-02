@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileText, Truck, ShoppingCart, Receipt, Landmark, Package, TrendingUp, Bell, Settings,
-  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, type LucideIcon,
+  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, ScrollText, type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -32,10 +32,15 @@ export const NAV: NavGroup[] = [
         tabs: [
           { href: "/entregas/pendientes", label: "Para llevar", simple: true },
           { href: "/entregas", label: "Por orden de compra", simple: true },
-          { href: "/remitos", label: "Remitos", simple: true },
+          { href: "/entregas/flete", label: "Costo de flete" },
+        ],
+      },
+      {
+        href: "/remitos", label: "Remitos", icon: ScrollText, simple: true,
+        tabs: [
+          { href: "/remitos", label: "Hacer remito", simple: true },
           { href: "/remitos/escanear", label: "Confirmar entrega", simple: true },
           { href: "/remitos/firmar", label: "Foto del firmado" },
-          { href: "/entregas/flete", label: "Costo de flete" },
         ],
       },
       {

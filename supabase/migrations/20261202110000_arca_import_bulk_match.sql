@@ -1,0 +1,3 @@
+-- Importar Mis Comprobantes: la conciliación con el banco corría una vez por cada comprobante nuevo (≈1 s cada una)
+-- y la carga se pasaba del tiempo. Ahora se cargan todos con la conciliación en pausa y se concilia una sola vez al final.
+-- (definición completa aplicada en la base: import_arca_vouchers con set_config('app.bank_bulk', ...))

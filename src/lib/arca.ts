@@ -232,8 +232,48 @@ export async function serviceAuth(rpc: ArcaRpc, tickets: TicketRpc, service: str
   } catch (e) {
     const msg = (e as Error).message;
     if (/notAuthorized|no autorizado|Computador no autorizado|cms.cert.untrusted|alcance/i.test(msg)) {
-      throw new Error(`El certificado no tiene permiso para "${service}". En ARCA → Administrador de Relaciones de Clave Fiscal → Nueva relación → buscá "${service === PADRON_SERVICE ? "Consulta de Constancia de Inscripción" : service}" y asocialo al computador fiscal "octrack".`);
+      throw new Error(`El certificado no tiene permiso para "${service}". En ARCA → Administrador de Relaciones de Clave Fiscal → Nueva relación → buscá "${service === PADRON_SERVICE ? "Consulta de Constancia de Inscripción" : service === "wscdc" ? "Constatación de Comprobantes (wscdc)" : service}" y asocialo al computador fiscal "octrack".`);
     }
     throw e;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Constatación de comprobantes (WSCDC): ARCA confirma que el CAE existe y que
+// corresponde a ese emisor, número, fecha, importe y receptor.
+// ---------------------------------------------------------------------------
+export const CDC_SERVICE = "wscdc";
+const WSCDC = "https://servicios1.afip.gov.ar/WSCDC/service.asmx";
+const CDC_NS = ["http://servicios1.afip.gob.ar/wscdc/", "http://servicios1.arca.gob.ar/wscdc/"];
+
+export type CdcRequest = {
+  cuitEmisor: string; pointOfSale: number; type: number; number: number; date: string; total: number; cae: string;
+  docType?: string | null; docNumber?: string | null;
+};
+export type CdcResult = { result: "A" | "R" | "O"; message: string | null };
+
+export async function constatar(auth: ArcaAuth, r: CdcRequest): Promise<CdcResult> {
+  const doc = r.docType && r.docNumber && r.docNumber.replace(/\D/g, "") !== "0" && r.docType !== "99"
+    ? `<DocTipoReceptor>${r.docType}</DocTipoReceptor><DocNroReceptor>${r.docNumber.replace(/\D/g, "")}</DocNroReceptor>` : "";
+  const body = (ns: string) => `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="${ns}"><soapenv:Header/><soapenv:Body><ComprobanteConstatar>`
+    + `<Auth><Token>${auth.token}</Token><Sign>${auth.sign}</Sign><Cuit>${auth.cuit}</Cuit></Auth>`
+    + `<CmpReq><CbteModo>CAE</CbteModo><CuitEmisor>${cleanCuit(r.cuitEmisor)}</CuitEmisor><PtoVta>${r.pointOfSale}</PtoVta><CbteTipo>${r.type}</CbteTipo>`
+    + `<CbteNro>${r.number}</CbteNro><CbteFch>${r.date.replace(/-/g, "").slice(0, 8)}</CbteFch><ImpTotal>${Math.abs(r.total).toFixed(2)}</ImpTotal>`
+    + `<CodAutorizacion>${r.cae.replace(/\D/g, "")}</CodAutorizacion>${doc}</CmpReq></ComprobanteConstatar></soapenv:Body></soapenv:Envelope>`;
+  let res = "";
+  for (const ns of CDC_NS) {
+    res = await post(WSCDC, body(ns), `${ns}ComprobanteConstatar`);
+    if (!/did not recognize the value of HTTP Header SOAPAction|no reconoci/i.test(res)) break;
+  }
+  const fault = tag(res, "faultstring");
+  if (fault) throw new Error(`ARCA (constatación): ${unescapeXml(fault)}`);
+  const errs = [...res.matchAll(/<Err>([\s\S]*?)<\/Err>/g)].map((m) => `${tag(m[1], "Code")}: ${unescapeXml(tag(m[1], "Msg") ?? "")}`);
+  const obs = [...res.matchAll(/<Obs>([\s\S]*?)<\/Obs>/g)].map((m) => `${tag(m[1], "Code")}: ${unescapeXml(tag(m[1], "Msg") ?? "")}`);
+  const result = tag(res, "Resultado");
+  // Errores de acceso o de ARCA (600-602 / 500-503): no dicen nada del comprobante
+  if (!result || (errs.length && errs.every((e) => /^(5\d\d|60[0-2]):/.test(e)))) {
+    throw new Error(`ARCA (constatación): ${errs.join(" · ") || "respuesta vacía"}`);
+  }
+  if (result === "A") return { result: obs.length ? "O" : "A", message: obs.join(" · ") || null };
+  return { result: "R", message: [...errs, ...obs].join(" · ") || "Rechazado por ARCA" };
 }

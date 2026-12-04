@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { businessDay, IVA_DAY, iibbBalances, ivaBalances } from "@/lib/taxes";
 import { guessJurisdiction } from "@/lib/jurisdictions";
 import { monthRows, type Monthly, type Withholding } from "./tax-tabs";
-import { AnnualLimitForm, JurisdictionSelect, LinkOrderButton, RefreshSuppliersButton } from "./arca-ui";
+import { AnnualLimitForm, ConstatarButton, JurisdictionSelect, LinkOrderButton, RefreshSuppliersButton } from "./arca-ui";
 
 const N = (x: unknown) => Number(x ?? 0) || 0;
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -387,6 +387,58 @@ export async function ProveedoresTab({ sb, org, canEdit, hasCert }: { sb: Supaba
               </li>
             ))}
           </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Constatación ARCA (WSCDC): cada comprobante verificado contra ARCA
+// ---------------------------------------------------------------------------
+type Cdc = { id: string; direction: string; issue_date: string; voucher_type: number; point_of_sale: number; number: number; name: string | null; doc_number: string | null; total: string; cdc_result: string | null; cdc_message: string | null; cdc_checked_at: string | null };
+
+export async function ConstatacionTab({ sb, org, canEdit, hasCert }: { sb: SupabaseClient; org: string; canEdit: boolean; hasCert: boolean }) {
+  const cols = "id, direction, issue_date, voucher_type, point_of_sale, number, name, doc_number, total, cdc_result, cdc_message, cdc_checked_at";
+  const count = (f: (q: ReturnType<typeof base>) => ReturnType<typeof base>) => f(base());
+  const base = () => sb.from("arca_vouchers").select("id", { count: "exact", head: true }).eq("org_id", org);
+  const [all, pend, ok, obs, rej, noCae, err, { data: bad }] = await Promise.all([
+    count((q) => q), count((q) => q.is("cdc_checked_at", null)), count((q) => q.eq("cdc_result", "A")), count((q) => q.eq("cdc_result", "O")),
+    count((q) => q.eq("cdc_result", "R")), count((q) => q.eq("cdc_result", "sin_cae")), count((q) => q.eq("cdc_result", "error")),
+    sb.from("arca_vouchers").select(cols).eq("org_id", org).in("cdc_result", ["R", "O", "sin_cae", "error"]).order("issue_date", { ascending: false }).limit(300),
+  ]);
+  const c = (x: { count: number | null }) => x.count ?? 0;
+  const rows = (bad ?? []) as Cdc[];
+  const label: Record<string, [string, "danger" | "warn" | "neutral"]> = { R: ["Rechazado", "danger"], O: ["Válido con observación", "warn"], sin_cae: ["Sin CAE", "neutral"], error: ["No se pudo consultar", "neutral"] };
+  return (
+    <div className="mt-5 space-y-5">
+      <Card>
+        <CardHeader title="Constatación de comprobantes en ARCA"
+          description="Cada factura (tuya y de proveedores) se consulta en ARCA: que el CAE exista y coincida con emisor, número, fecha, importe y receptor. Una factura de proveedor rechazada no sirve para el crédito de IVA ni para Ganancias."
+          action={canEdit && hasCert ? <ConstatarButton pending={c(pend) + c(err)} /> : undefined} />
+        <div className="grid grid-cols-2 gap-3 p-4 pt-0 lg:grid-cols-5">
+          <Stat icon={CheckCircle2} label="Válidos en ARCA" value={String(c(ok))} tone="accent" sub={`de ${c(all)} comprobantes`} />
+          <Stat icon={ShieldAlert} label="Rechazados por ARCA" value={String(c(rej))} tone={c(rej) ? "danger" : undefined} />
+          <Stat icon={AlertTriangle} label="Válidos con observación" value={String(c(obs))} tone={c(obs) ? "warn" : undefined} />
+          <Stat icon={FileQuestion} label="Sin CAE para constatar" value={String(c(noCae))} />
+          <Stat icon={CircleDashed} label="Falta constatar" value={String(c(pend) + c(err))} tone={c(pend) + c(err) ? "warn" : undefined} />
+        </div>
+        {!hasCert && <p className="px-4 pb-4 text-sm text-warn">Falta subir el certificado de ARCA.</p>}
+      </Card>
+      <Card>
+        <CardHeader title="Para revisar" description="Rechazados primero. Si un proveedor tiene una factura rechazada, pedile que la anule y la vuelva a hacer." />
+        {rows.length === 0 ? <EmptyState title="Nada para revisar" description={c(pend) ? "Todavía hay comprobantes sin constatar." : "Todos los comprobantes constatados están bien."} /> : (
+          <div className="divide-y divide-card-border">
+            {rows.sort((a, b) => (a.cdc_result === "R" ? 0 : 1) - (b.cdc_result === "R" ? 0 : 1)).map((v) => (
+              <div key={v.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <div className="font-medium">{v.direction === "emitido" ? "Emitida a " : ""}{v.name ?? v.doc_number} <span className="font-mono text-xs text-fg-muted">{TYPE[v.voucher_type] ?? `T${v.voucher_type}`} {nro(v.point_of_sale, v.number)}</span></div>
+                  <div className="text-xs text-fg-muted">{formatDate(v.issue_date)} · {formatMoney(N(v.total))}{v.cdc_message ? ` · ${v.cdc_message}` : ""}</div>
+                </div>
+                <Badge tone={label[v.cdc_result ?? "error"]?.[1] ?? "neutral"}>{label[v.cdc_result ?? "error"]?.[0] ?? v.cdc_result}</Badge>
+              </div>
+            ))}
+          </div>
         )}
       </Card>
     </div>

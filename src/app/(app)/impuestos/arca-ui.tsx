@@ -2,13 +2,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Link2, RefreshCw, Unlink } from "lucide-react";
+import { Link2, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlays";
 import { Input } from "@/components/ui/primitives";
 import { formatDate, formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
-import { linkVoucherToOrder, refreshSuppliersNow, saveAnnualLimit, searchOrders, setJurisdiction } from "./arca-actions";
+import { linkVoucherToOrder, refreshSuppliersNow, runConstatacion, saveAnnualLimit, searchOrders, setJurisdiction } from "./arca-actions";
 
 /** Vincular a mano una factura emitida con su orden de compra (o quitar el vínculo). */
 export function LinkOrderButton({ voucherId, linked, total, name }: { voucherId: string; linked: boolean; total: number; name: string }) {
@@ -101,4 +101,27 @@ export function RefreshSuppliersButton() {
       router.refresh();
     }}>{!busy && <RefreshCw />} Revisar proveedores ahora</Button>
   );
+}
+
+/** Constata de a lotes hasta terminar (o hasta que se toque "Parar"). */
+export function ConstatarButton({ pending }: { pending: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const [done, setDone] = React.useState(0);
+  const stop = React.useRef(false);
+  const run = async () => {
+    setBusy(true); stop.current = false; setDone(0);
+    let total = 0, rej = 0;
+    for (let i = 0; i < 40 && !stop.current; i++) {
+      const r = await runConstatacion();
+      if (!r.ok) { toast.error(r.error, { duration: 20000 }); break; }
+      total += r.checked; rej += r.rejected; setDone(total);
+      router.refresh();
+      if (r.checked === 0) break;
+    }
+    setBusy(false);
+    if (total) (rej ? toast.warning : toast.success)(`${total} comprobantes constatados${rej ? `, ${rej} rechazados por ARCA` : ", todos bien"}`, { duration: 12000 });
+  };
+  if (busy) return <Button size="sm" variant="secondary" onClick={() => { stop.current = true; }}>Constatando… {done} · Parar</Button>;
+  return <Button size="sm" onClick={run} disabled={!pending}><ShieldCheck /> {pending ? `Constatar ${pending} pendientes` : "Todo constatado"}</Button>;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { arcaAuth, getPersona, getVoucher, lastVoucher, PADRON_SERVICE, serviceAuth, type ArcaRpc, type TicketRpc } from "@/lib/arca";
+import { arcaAuth, CDC_SERVICE, constatar, getPersona, getVoucher, lastVoucher, PADRON_SERVICE, serviceAuth, type ArcaRpc, type TicketRpc } from "@/lib/arca";
 import { VAT_RATES } from "@/lib/einvoice";
 import { parseApocrifos } from "@/lib/apocrifos";
 
@@ -161,4 +161,43 @@ export async function autoMaintainArca(sb: SupabaseClient, org: string, hasCert:
   const { data: fail } = await sb.from("supplier_padron").select("cuit").eq("org_id", org).not("error", "is", null).is("status", null)
     .gte("checked_at", new Date(Date.now() - 864e5).toISOString()).limit(1);
   if (!fail?.length) await refreshSupplierPadron(sb, org).catch(() => null);
+}
+
+type CdcRow = { id: string; direction: string; issue_date: string; voucher_type: number; point_of_sale: number; number: number; cae: string | null; doc_type: string | null; doc_number: string | null; total: number };
+
+/** Constata contra ARCA (WSCDC) los comprobantes que todavía no se verificaron. */
+export async function constatarPending(sb: SupabaseClient, org: string, max = 120) {
+  const { rpc, tickets } = arcaRpcs(sb, org);
+  const { data, error } = await sb.rpc("arca_cdc_pending", { p_org: org, p_limit: max });
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as CdcRow[];
+  if (!rows.length) return { checked: 0, rejected: 0, left: 0 };
+  const auth = await serviceAuth(rpc, tickets, CDC_SERVICE);
+  const out: { id: string; result: string; message: string | null }[] = [];
+  let fatal: string | null = null;
+  const started = Date.now();
+  const work = async (v: CdcRow) => {
+    if (!v.cae || !/^\d{14}$/.test(v.cae.replace(/\D/g, ""))) { out.push({ id: v.id, result: "sin_cae", message: "El comprobante no tiene CAE (puede ser CAEA, ticket o factura manual)" }); return; }
+    const emitido = v.direction === "emitido";
+    try {
+      const r = await constatar(auth, {
+        cuitEmisor: emitido ? auth.cuit : String(v.doc_number ?? ""), pointOfSale: v.point_of_sale, type: v.voucher_type, number: v.number,
+        date: v.issue_date, total: Number(v.total), cae: v.cae,
+        docType: emitido ? v.doc_type : "80", docNumber: emitido ? v.doc_number : auth.cuit,
+      });
+      out.push({ id: v.id, result: r.result, message: r.message });
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (/600|601|602|no autorizado|notAuthorized/i.test(msg)) fatal = msg;
+      out.push({ id: v.id, result: "error", message: msg.slice(0, 400) });
+    }
+  };
+  // De a 5 en paralelo, cortando a los 45 segundos
+  for (let i = 0; i < rows.length && !fatal && Date.now() - started < 45_000; i += 5) await Promise.all(rows.slice(i, i + 5).map(work));
+  if (fatal) throw new Error(fatal);
+  if (out.length) {
+    const { error: e2 } = await sb.rpc("arca_cdc_save", { p_org: org, p_rows: out });
+    if (e2) throw new Error(e2.message);
+  }
+  return { checked: out.length, rejected: out.filter((o) => o.result === "R").length, left: Math.max(0, rows.length - out.length) };
 }

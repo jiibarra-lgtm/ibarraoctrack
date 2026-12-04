@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrg } from "@/lib/session";
 import { canBill } from "@/lib/billing";
-import { loadApocrifos, refreshSupplierPadron } from "@/lib/tax-sync";
+import { constatarPending, loadApocrifos, refreshSupplierPadron } from "@/lib/tax-sync";
 
 type R<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const uuid = z.string().uuid();
@@ -60,4 +60,17 @@ export async function refreshSuppliersNow(): Promise<R<{ checked: number; warnin
   const warn = [p.status === "fulfilled" ? p.value.error && `Padrón: ${p.value.error}` : `Padrón: ${(p.reason as Error).message}`,
     a.status === "rejected" ? `Apócrifos: ${(a.reason as Error).message}` : null].filter(Boolean).join(" · ");
   return { ok: true, checked: p.status === "fulfilled" ? p.value.checked : 0, warning: warn || null };
+}
+
+/** Constata contra ARCA un lote de comprobantes pendientes (unos 45 segundos por vez). */
+export async function runConstatacion(): Promise<R<{ checked: number; rejected: number }>> {
+  const s = await requireOrg();
+  if (!canBill(s.org.role)) return { ok: false, error: "Sólo administración y finanzas" };
+  try {
+    const r = await constatarPending(s.supabase, s.org.org_id, 150);
+    revalidatePath("/impuestos");
+    return { ok: true, checked: r.checked, rejected: r.rejected };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }

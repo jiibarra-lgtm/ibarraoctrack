@@ -27,17 +27,23 @@ export default async function PrintQuote({ params }: { params: Promise<{ id: str
       <style>{`
         @page { size: letter; margin: 0; }
         html, body { background: #e9ece9 !important; }
-        .remito-print-root { min-height: 100vh; padding: 72px 0 40px; display: flex; justify-content: center; }
+        .remito-print-root { min-height: 100vh; padding: 84px 0 40px; display: flex; justify-content: center; overflow-x: hidden; }
+        .sheet-fit { width: 8.5in; }
+        @media screen and (max-width: 860px) {
+          .sheet-fit { transform: scale(var(--fit, 1)); transform-origin: top center; height: calc(11in * var(--fit, 1)); }
+          .remito-print-root { padding-top: 110px; }
+        }
         .remito-print-root .remito-sheet { box-shadow: 0 10px 40px rgba(0,0,0,.15); }
         @media print {
+          .sheet-fit { transform: none !important; height: auto !important; }
           html, body { background: #fff !important; }
           .remito-print-root { padding: 0; display: block; min-height: 0; }
           .remito-print-root .remito-sheet { box-shadow: none; }
           .no-print { display: none !important; }
         }
       `}</style>
-      <QuotePrintBar id={id} label={`Presupuesto ${quoteLabel(d.row.number)}`} />
-      <QuoteSheet data={d.sheet} qrSvg={d.qrSvg} />
+      <QuotePrintBar id={id} label={`Presupuesto ${quoteLabel(d.row.number)}`} fileName={`Presupuesto ${quoteLabel(d.row.number)} - ${d.sheet.recipient.name || "Ibarra Insumos"}`} />
+      <div className="sheet-fit"><QuoteSheet data={d.sheet} qrSvg={d.qrSvg} /></div>
     </div>
   );
 }

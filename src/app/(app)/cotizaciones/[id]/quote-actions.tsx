@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, Check, Copy, Copy as CopyIcon, ExternalLink, FileText, Pencil, Printer, RotateCcw, Send, Truck, X } from "lucide-react";
+import { Ban, Check, Copy, Copy as CopyIcon, ExternalLink, FileText, Pencil, RotateCcw, Send, Truck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Input, Textarea } from "@/components/ui/primitives";
@@ -48,7 +48,7 @@ export function QuoteActions({ id, status, link, canEdit, remitoDone }: { id: st
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Button asChild><a href={`/imprimir/cotizacion/${id}`} target="_blank" rel="noreferrer"><Printer /> Imprimir / PDF</a></Button>
+        <Button asChild variant="accent"><a href={`/imprimir/cotizacion/${id}`}><Send /> Enviar PDF</a></Button>
         <Button variant="secondary" onClick={copy} loading={busy === "enviado"}><Copy /> Copiar link para el cliente</Button>
         <Button asChild variant="ghost"><a href={link} target="_blank" rel="noreferrer"><ExternalLink /> Verlo como el cliente</a></Button>
       </div>

@@ -1,0 +1,3 @@
+-- 43 facturas de PROVEEDORES entraron el 06/11/2026 también como EMITIDAS (ventas). Ya estaban bien como RECIBIDAS.
+-- Aplicado en la base: copiadas a public.arca_vouchers_removed (se pueden restaurar) y borradas de arca_vouchers.
+-- Se liberó el depósito GCBA de $62.449 del 27/11 (estaba atado a una factura de Cassini) y volvió a matchear con la B 2-7118.

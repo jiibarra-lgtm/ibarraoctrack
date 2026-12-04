@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const next = new Date(Date.UTC(y, mm, 1)).toISOString().slice(0, 10);
   const rows: (LibroVoucher & { direction: string })[] = [];
   for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await s.supabase.from("arca_vouchers")
+    const { data, error } = await s.supabase.from("arca_vouchers_overview")
       .select("direction, issue_date, voucher_type, point_of_sale, number, doc_type, doc_number, name, currency, exchange_rate, net_taxed, net_untaxed, exempt, other_taxes, vat, total, vat_detail")
       .eq("org_id", s.org.org_id).gte("issue_date", `${m}-01`).lt("issue_date", next).order("id").range(from, from + 999);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

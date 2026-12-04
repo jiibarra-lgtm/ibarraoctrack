@@ -30,7 +30,7 @@ export default async function IibbPage({ searchParams }: { searchParams: Promise
   const edit = canBill(s.org.role);
   const [{ data: js }, { data: em }, { data: wh }, { data: filing }, { data: prev }, { data: history }, { data: tax }] = await Promise.all([
     sb.from("iibb_jurisdictions").select("code, coefficient, rate, active").eq("org_id", org).order("code"),
-    sb.from("arca_vouchers").select("net_taxed, net_untaxed, exempt, exchange_rate, credit_note").eq("org_id", org).eq("direction", "emitido").gte("issue_date", `${m}-01`).lt("issue_date", `${shift(m, 1)}-01`).limit(5000),
+    sb.from("arca_vouchers_overview").select("net_taxed, net_untaxed, exempt, exchange_rate, credit_note").eq("org_id", org).eq("direction", "emitido").gte("issue_date", `${m}-01`).lt("issue_date", `${shift(m, 1)}-01`).limit(5000),
     sb.from("tax_withholdings_monthly").select("ret_iibb, sircreb").eq("org_id", org).eq("month", m).maybeSingle(),
     sb.from("iibb_filings").select("base, detail, status, paid_at, total_due, total_tax, source, verifier, vep, paid_amount, presented_at").eq("org_id", org).eq("month", m).maybeSingle(),
     sb.from("iibb_filings").select("detail").eq("org_id", org).eq("month", shift(m, -1)).maybeSingle(),

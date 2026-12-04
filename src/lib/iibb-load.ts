@@ -8,7 +8,7 @@ const N = (v: unknown) => Number(v ?? 0) || 0;
 export async function loadIibbYear(sb: SupabaseClient, org: string, year: string, upTo: string) {
   const [{ data: js }, { data: em }, { data: wh }, { data: fil }] = await Promise.all([
     sb.from("iibb_jurisdictions").select("code, coefficient, rate").eq("org_id", org).eq("active", true),
-    sb.from("arca_vouchers").select("issue_date, net_taxed, net_untaxed, exempt, exchange_rate, credit_note").eq("org_id", org).eq("direction", "emitido")
+    sb.from("arca_vouchers_overview").select("issue_date, net_taxed, net_untaxed, exempt, exchange_rate, credit_note").eq("org_id", org).eq("direction", "emitido")
       .gte("issue_date", `${year}-01-01`).lt("issue_date", `${upTo}-01`).limit(20000),
     sb.from("tax_withholdings_monthly").select("month, ret_iibb, sircreb").eq("org_id", org).gte("month", `${year}-01`).lt("month", upTo),
     sb.from("iibb_filings").select("month, detail, total_tax, total_due, paid_at, source").eq("org_id", org).eq("source", "arca").gte("month", `${year}-01`).lt("month", upTo),

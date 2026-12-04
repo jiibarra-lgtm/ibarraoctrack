@@ -1,0 +1,3 @@
+-- Un comprobante que ya está como RECIBIDO (de un proveedor) no puede entrar también como EMITIDO (venta nuestra).
+-- (Aplicado en la base: import_arca_vouchers saltea esos casos y los devuelve como "omitidos".)
+-- Origen: el 06/11/2026 entraron 43 facturas de proveedores como emitidas.

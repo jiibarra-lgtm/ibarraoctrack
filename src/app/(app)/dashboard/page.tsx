@@ -30,11 +30,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const mStart = `${today.slice(0, 7)}-01`;
   const d14 = new Date(Date.parse(`${today}T00:00:00Z`) - 13 * 864e5).toISOString().slice(0, 10);
-  const [month, last14, bacMiss, board] = await Promise.all([
+  const [month, last14, bacMiss, board, ocMonth] = await Promise.all([
     s.supabase.rpc("biz_daily", { p_org: org, p_from: mStart, p_to: today }),
     s.supabase.rpc("biz_daily", { p_org: org, p_from: d14, p_to: today }),
     s.supabase.from("oc_missing_docs").select("bac_number", { count: "exact", head: true }).eq("org_id", org).eq("in_bac", true),
     s.supabase.from("delivery_board").select("place").eq("org_id", org).eq("status", "pendiente").order("position").limit(200),
+    // Órdenes de compra del mes (por fecha de la OC; sin anuladas ni borradores)
+    s.supabase.from("purchase_orders").select("total_amount, net_amount, currency").eq("org_id", org).gte("issue_date", mStart).lte("issue_date", today).not("status", "in", "(anulada,borrador)").limit(2000),
   ]);
   const [biz, recent, openInv, alerts, be, count] = await Promise.all([
     loadBizRange(s.supabase, org, r),
@@ -68,6 +70,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const bento = {
     tasks: todayData.tasks,
     goal: { sold: be.sold, needed: be.needed, pct: be.pct, fixed: be.fixed },
+    ocMonth: (() => {
+      const rows = (ocMonth.data ?? []) as { total_amount: string | null; net_amount: string | null; currency: string }[];
+      const ars = rows.filter((o) => o.currency === "ARS");
+      return { total: ars.reduce((a, o) => a + Number(o.total_amount ?? o.net_amount ?? 0), 0), count: rows.length, other: rows.length - ars.length };
+    })(),
     margin: msum("sales_costed") > 0 ? (msum("est_profit") / msum("sales_costed")) * 100 : null,
     coverage: msum("sales_net") > 0 ? msum("sales_costed") / msum("sales_net") : 1,
     invoiced: msum("invoiced"), collected: msum("collected"), receivable, overdue,

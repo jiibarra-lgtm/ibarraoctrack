@@ -13,6 +13,7 @@ const compact = (v: number) => new Intl.NumberFormat("es-AR", { style: "currency
 export type BentoData = {
   tasks: Task[];
   goal: { sold: number; needed: number | null; pct: number | null; fixed: number };
+  ocMonth: { total: number; count: number; other: number };
   margin: number | null; coverage: number;
   invoiced: number; collected: number; receivable: number; overdue: number; balance: number | null; inWeek: number;
   today: number; yesterday: number; todayN: number; spark: number[];
@@ -40,13 +41,14 @@ export function Bento({ d }: { d: BentoData }) {
         <div className={cn(tile, "col-span-2 lg:row-span-2")}>
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-base font-semibold">Meta del mes</p>
-              <p className="text-xs text-white/50">{d.monthLabel} · cubrir los gastos fijos</p>
+              <p className="text-base font-semibold">Órdenes de compra del mes</p>
+              <p className="text-xs text-white/50">{d.monthLabel} · {d.ocMonth.count} {d.ocMonth.count === 1 ? "orden" : "órdenes"}{d.ocMonth.other ? ` (${d.ocMonth.other} en otra moneda, no sumadas)` : ""}</p>
             </div>
             <span className="rounded-full bg-white/[.08] px-2.5 py-1 text-[11px] text-white/70">margen {d.margin !== null ? `${d.margin.toFixed(0)} %` : "—"}</span>
           </div>
-          <Gauge pct={goalPct} label="VENDIDO" sub={d.goal.needed ? `${compact(d.goal.sold)} de ${compact(d.goal.needed)}` : "Cargá gastos fijos y costos para calcularla"}
-            chip={goalPct === null ? null : goalPct >= 100 ? "Cubierta: lo que sigue es ganancia" : `Faltan ${compact(Math.max(0, (d.goal.needed ?? 0) - d.goal.sold))}`} />
+          <Gauge pct={goalPct} label="TOTAL EN ÓRDENES DE COMPRA" value={compact(d.ocMonth.total)}
+            sub={d.goal.needed ? `Meta para cubrir los fijos: ${compact(d.goal.needed)} (vas ${goalPct ?? 0} %)` : "La aguja marca la meta cuando cargues gastos fijos y costos"}
+            chip={goalPct === null ? null : goalPct >= 100 ? "Fijos cubiertos: lo que sigue es ganancia" : `Faltan ${compact(Math.max(0, (d.goal.needed ?? 0) - d.goal.sold))} para cubrir los fijos`} />
           <div className="mt-4 grid grid-cols-3 gap-3">
             <Big href="/ordenes/importar" icon={Upload} label="Importar OC" primary />
             <Big href="/remitos" icon={FileText} label="Remito" />
@@ -141,7 +143,7 @@ function Big({ href, icon: I, label, primary }: { href: string; icon: React.Elem
 }
 
 /** Medidor semicircular con degradé (como "Quota attainment"). */
-function Gauge({ pct, label, sub, chip }: { pct: number | null; label: string; sub: string; chip: string | null }) {
+function Gauge({ pct, label, sub, chip, value }: { pct: number | null; label: string; sub: string; chip: string | null; value?: string }) {
   const p = Math.max(0, Math.min(100, pct ?? 0));
   const r = 80, c = Math.PI * r, a = Math.PI * (1 - p / 100);
   const x = 100 + r * Math.cos(a), y = 100 - r * Math.sin(a);
@@ -159,7 +161,7 @@ function Gauge({ pct, label, sub, chip }: { pct: number | null; label: string; s
       </svg>
       <div className="absolute inset-x-0 bottom-0 text-center">
         <p className="text-[10px] font-semibold tracking-[.2em] text-white/50">{label}</p>
-        <p className="text-4xl font-semibold tabular-nums tracking-tight">{pct !== null ? <>{pct}<span className="text-xl">%</span></> : "—"}</p>
+        <p className="text-4xl font-semibold tabular-nums tracking-tight">{value ?? (pct !== null ? <>{pct}<span className="text-xl">%</span></> : "—")}</p>
         <p className="text-[11px] text-white/50">{sub}</p>
         {chip && <span className="mt-1 inline-block rounded-full bg-[#1f3d2e] px-2.5 py-0.5 text-[10px] font-medium text-[#5fe3a1]">{chip}</span>}
       </div>

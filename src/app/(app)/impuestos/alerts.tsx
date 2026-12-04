@@ -20,7 +20,7 @@ export async function TaxAlerts({ sb, org, monthly, wh, iibbRate, iibbDay, sircr
 }) {
   const now = nowAr(), today = now.slice(0, 10), cur = now.slice(0, 7), prev = shift(cur, -1);
   const since = daysAgoIso(30);
-  const [{ data: att }, { data: obs }, { data: notData }, { data: mails }, { data: cbus }, { data: risks }, { data: mailOnly }] = await Promise.all([
+  const [{ data: att }, { data: obs }, { data: notData }, { data: mails }, { data: cbus }, { data: risks }, { data: mailOnly }, { data: own }] = await Promise.all([
     sb.from("einvoice_attempts").select("kind, receiver, total, error, created_at").eq("org_id", org).gte("created_at", since).order("created_at", { ascending: false }).limit(10),
     sb.from("arca_emissions").select("voucher_type, point_of_sale, number, receiver_name, total, observations, created_at").eq("org_id", org).not("observations", "is", null).gte("created_at", since).order("created_at", { ascending: false }).limit(10),
     sb.from("tax_notices_overview").select("id, at, source, system, title, severity, kind, vep_number, seen_at, paid_movement_id").eq("org_id", org)
@@ -31,6 +31,8 @@ export async function TaxAlerts({ sb, org, monthly, wh, iibbRate, iibbDay, sircr
     sb.from("supplier_risks").select("cuit, name, risk, apocrifo_since, padron_status").eq("org_id", org).not("risk", "is", null).limit(5),
     sb.from("purchase_arca_check").select("id, name, total, issue_date").eq("org_id", org).eq("side", "mail").eq("matched", false)
       .lte("issue_date", daysAgoIso(10).slice(0, 10)).gte("issue_date", daysAgoIso(75).slice(0, 10)).limit(20),
+    // nuestras propias facturas emitidas en ese período: si el mail que "parece de proveedor" es una de estas, es nuestra
+    sb.from("arca_vouchers_overview").select("issue_date, total").eq("org_id", org).eq("direction", "emitido").gte("issue_date", daysAgoIso(80).slice(0, 10)).limit(3000),
   ]);
   type Notice = { id: string; at: string; source: string; system: string; title: string; severity: "danger" | "warn" | "info"; kind: string; vep_number: string | null; seen_at: string | null; paid_movement_id: string | null };
   const notices = (notData ?? []) as Notice[];
@@ -79,7 +81,10 @@ export async function TaxAlerts({ sb, org, monthly, wh, iibbRate, iibbDay, sircr
       detail: `CUIT ${r.cuit} · sus facturas pueden no darte crédito de IVA ni ser deducibles. Hablalo con tu contador antes de seguir comprándole.` });
 
   // 26: facturas del mail que ARCA no tiene después de 10 días
-  const mo = (mailOnly ?? []) as { id: string; name: string | null; total: string; issue_date: string }[];
+  // Se descartan las que en realidad son facturas nuestras (el mail que nos llega con copia de lo que emitimos)
+  const ownKeys = new Set(((own ?? []) as { issue_date: string; total: string }[]).map((v) => `${v.issue_date}|${Number(v.total).toFixed(2)}`));
+  const mo = ((mailOnly ?? []) as { id: string; name: string | null; total: string; issue_date: string }[])
+    .filter((x) => !ownKeys.has(`${x.issue_date}|${Number(x.total).toFixed(2)}`));
   if (mo.length) items.push({ tone: "warn", title: `${mo.length} factura${mo.length > 1 ? "s" : ""} de proveedores que llegaron por mail y no aparecen en ARCA`,
     detail: `${mo.slice(0, 3).map((x) => `${x.name} ${formatMoney(x.total)}`).join(" · ")} · más de 10 días: consultá al proveedor (puede estar anulada o ser apócrifa)` });
 

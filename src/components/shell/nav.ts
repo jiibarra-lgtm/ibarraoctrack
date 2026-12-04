@@ -91,6 +91,7 @@ export const NAV: NavGroup[] = [
           { href: "/banco", label: "Banco" },
           { href: "/tesoreria/cheques", label: "Cheques" },
           { href: "/tesoreria/caja", label: "Caja" },
+          { href: "/tesoreria/mercadopago", label: "Mercado Pago" },
           { href: "/tesoreria/conciliacion", label: "Conciliación" },
           { href: "/tesoreria/flujo", label: "Flujo de fondos" },
           { href: "/gastos-fijos", label: "Gastos fijos" },

@@ -455,11 +455,32 @@ export async function ComunicacionesTab({ sb, org }: { sb: SupabaseClient; org: 
   const { data } = await sb.from("arca_comunicaciones").select("id, fecha_publicacion, fecha_vencimiento, sistema_desc, estado_desc, estado, asunto, prioridad, tiene_adjunto, revisada, synced_at")
     .eq("org_id", org).order("fecha_publicacion", { ascending: false }).limit(300);
   const rows = (data ?? []) as Com[];
+  const { data: runsData } = await sb.from("bg_runs").select("task, ok, detail, at").eq("org_id", org).order("at", { ascending: false }).limit(60);
+  const lastRun = new Map<string, { ok: boolean; detail: string | null; at: string }>();
+  for (const r of (runsData ?? []) as { task: string; ok: boolean; detail: string | null; at: string }[]) if (!lastRun.has(r.task)) lastRun.set(r.task, r);
+  const TASKS: [string, string][] = [["emitidos_wsfe", "Facturas emitidas (web service)"], ["constatacion", "Constatación de comprobantes"], ["domicilio_fiscal", "Domicilio Fiscal Electrónico"],
+    ["mercado_pago", "Mercado Pago"], ["vinculos_oc", "Vínculo factura ↔ OC"], ["conciliacion_gcba", "Depósitos del GCBA"], ["contabilidad", "Contabilidad del mes"]];
   const last = rows.reduce<string | null>((a, r) => (!a || r.synced_at > a ? r.synced_at : a), null);
   const stale = !last || nowMs() - Date.parse(last) > 6 * 3600e3;
   const pend = rows.filter((r) => !r.revisada);
   return (
     <div className="mt-5 space-y-5">
+      <Card>
+        <CardHeader title="Tareas automáticas con ARCA" description="Corren solas cada 2 horas, de 7 a 23, sin que nadie tenga que entrar: traen el dato de ARCA y después recalculan." />
+        <div className="divide-y divide-card-border">
+          {TASKS.map(([k, label]) => {
+            const r = lastRun.get(k);
+            return (
+              <div key={k} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                <span>{label}</span>
+                <span className={cn("text-xs", !r ? "text-fg-subtle" : r.ok ? "text-fg-muted" : "text-danger")}>
+                  {!r ? "todavía no corrió" : `${r.ok ? "✓" : "✗"} ${formatDate(r.at)} ${new Date(r.at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" })} · ${r.detail ?? ""}`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
       <Card>
         <CardHeader title="Domicilio Fiscal Electrónico"
           description="Las comunicaciones que ARCA te deja en el domicilio fiscal, traídas directo de ARCA por web service. El sistema solo las lista: para leerlas y que queden notificadas, abrilas en ARCA → Domicilio Fiscal Electrónico."

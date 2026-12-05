@@ -58,7 +58,8 @@ function toRow(p: Pay, me: number) {
 /** Trae cobros (y pagos hechos, si MP los muestra) desde la última sincronización. */
 export async function syncMercadoPago(sb: SupabaseClient, org: string) {
   const started = Date.now();
-  const { data: st } = await sb.from("mp_status").select("synced_until").eq("org_id", org).maybeSingle();
+  const { data: until } = await sb.rpc("mp_synced_until", { p_org: org });
+  const st = { synced_until: typeof until === "string" ? until : null };
   const { token: tk, userId } = await token(sb, org);
   const from = st?.synced_until ? new Date(Date.parse(st.synced_until) - 10 * 864e5) : new Date("2026-01-01T03:00:00Z");
   const to = new Date();

@@ -18,7 +18,7 @@ type Pay = {
   fee_details?: Fee[]; transaction_details?: { net_received_amount?: number; total_paid_amount?: number };
   order?: { id?: number | string; type?: string } | null; collector_id?: number;
   payer?: { id?: number | string; email?: string; first_name?: string | null; last_name?: string | null; identification?: { number?: string } } | null;
-  charges_details?: { name?: string; type?: string; amounts?: { original?: number } }[];
+  charges_details?: { name?: string; type?: string; amounts?: { original?: number; refunded?: number }; accounts?: { from?: string; to?: string } }[];
 };
 
 async function token(sb: SupabaseClient, org: string) {
@@ -38,20 +38,25 @@ const n2 = (x: unknown) => Math.round((Number(x) || 0) * 100) / 100;
 
 function toRow(p: Pay, me: number) {
   const direction = p.collector_id && me && p.collector_id !== me ? "out" : "in";
-  const fee = (p.fee_details ?? []).filter((f) => f.fee_payer !== "payer").reduce((a, f) => a + (Number(f.amount) || 0), 0);
   const gross = n2(p.transaction_amount);
-  const net = p.transaction_details?.net_received_amount != null ? n2(p.transaction_details.net_received_amount) : n2(gross - fee);
-  // Lo que no es comisión entre bruto y neto son retenciones/impuestos que hace MP (IIBB, IVA, Ganancias)
-  const taxes = direction === "in" ? Math.max(0, n2(gross - fee - net)) : n2(p.taxes_amount);
+  // Cargos que paga el vendedor (nosotros): MP los informa uno por uno con su tipo ("fee" = comisión/envío, "tax" = retención/impuesto)
+  const mine = (p.charges_details ?? []).filter((c) => !c.accounts?.from || c.accounts.from === "collector");
+  const taxCharges = mine.filter((c) => c.type === "tax");
+  const taxesFromCharges = n2(taxCharges.reduce((a, c) => a + (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0), 0));
+  const feeDetails = (p.fee_details ?? []).filter((f) => f.fee_payer !== "payer").reduce((a, f) => a + (Number(f.amount) || 0), 0);
+  const net = p.transaction_details?.net_received_amount != null ? n2(p.transaction_details.net_received_amount) : n2(gross - feeDetails - taxesFromCharges);
+  const taxes = direction === "in" ? taxesFromCharges : n2(p.taxes_amount);
+  // Todo lo demás entre bruto y neto son comisiones/cargos de MP y Mercado Libre
+  const fee = direction === "in" ? Math.max(0, n2(gross - net - taxes)) : 0;
   const payerName = [p.payer?.first_name, p.payer?.last_name].filter(Boolean).join(" ").trim();
   return {
     mp_id: p.id, direction, date_created: p.date_created, date_approved: p.date_approved ?? null, release_date: p.money_release_date ?? null,
     status: p.status, status_detail: p.status_detail ?? null, operation_type: p.operation_type ?? null, payment_type: p.payment_type_id ?? null,
     method: p.payment_method_id ?? null, description: p.description ?? null, counterpart: payerName || p.payer?.email || null,
     external_reference: p.external_reference ?? null, ml_order_id: p.order?.type === "mercadolibre" && p.order.id ? Number(p.order.id) : null,
-    currency: p.currency_id ?? "ARS", gross, fee: direction === "in" ? n2(fee) : 0, taxes, net: direction === "in" ? net : gross,
+    currency: p.currency_id ?? "ARS", gross, fee, taxes, net: direction === "in" ? net : gross,
     refunded: n2(p.transaction_amount_refunded),
-    raw: { fee_details: p.fee_details ?? [], charges: (p.charges_details ?? []).map((c) => ({ name: c.name, type: c.type, amount: c.amounts?.original })) },
+    raw: { fee_details: p.fee_details ?? [], charges: mine.map((c) => ({ name: c.name, type: c.type, amount: c.amounts?.original, refunded: c.amounts?.refunded ?? 0 })) },
   };
 }
 

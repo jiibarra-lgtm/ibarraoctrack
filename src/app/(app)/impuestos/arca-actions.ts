@@ -79,7 +79,8 @@ export async function runConstatacion(): Promise<R<{ checked: number; rejected: 
 export async function runComunicaciones(): Promise<R<{ total: number }>> {
   const s = await requireOrg();
   try {
-    const r = await syncComunicaciones(s.supabase, s.org.org_id);
+    const { count } = await s.supabase.from("arca_comunicaciones").select("id", { count: "exact", head: true }).eq("org_id", s.org.org_id);
+    const r = await syncComunicaciones(s.supabase, s.org.org_id, !count);
     revalidatePath("/impuestos");
     return { ok: true, total: r.total };
   } catch (e) {

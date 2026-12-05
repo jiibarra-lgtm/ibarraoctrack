@@ -221,19 +221,26 @@ export async function constatarPending(sb: SupabaseClient, org: string, max = 12
   return { checked: out.length, rejected: out.filter((o) => o.result === "R").length, left: Math.max(0, rows.length - out.length) };
 }
 
-/** Trae la lista de comunicaciones del Domicilio Fiscal Electrónico (último año). No las abre. */
-export async function syncComunicaciones(sb: SupabaseClient, org: string) {
+/**
+ * Trae la lista de comunicaciones del Domicilio Fiscal Electrónico. No las abre.
+ * ARCA solo deja consultar de a 31 días: la primera vez trae el último año en tramos; después, solo los últimos 30 días.
+ */
+export async function syncComunicaciones(sb: SupabaseClient, org: string, full = false) {
   const { rpc, tickets } = arcaRpcs(sb, org);
   const auth = await serviceAuth(rpc, tickets, VE_SERVICE);
-  const desde = new Date(Date.now() - 350 * 864e5).toISOString().slice(0, 10);
+  const day = 864e5, now = Date.now();
+  const windows = full ? 12 : 1;
   let total = 0;
-  for (let p = 1, pages = 1; p <= pages && p <= 10; p++) {
-    const r = await veComunicaciones(auth, desde, p);
-    pages = r.totalPaginas;
-    if (r.items.length) {
-      const { data, error } = await sb.rpc("arca_com_save", { p_org: org, p_rows: r.items });
-      if (error) throw new Error(error.message);
-      total += Number(data ?? 0);
+  for (let w = 0; w < windows; w++) {
+    const hasta = new Date(now - w * 30 * day), desde = new Date(hasta.getTime() - 30 * day);
+    for (let p = 1, pages = 1; p <= pages && p <= 5; p++) {
+      const r = await veComunicaciones(auth, desde.toISOString().slice(0, 10), p, w === 0 ? null : hasta.toISOString().slice(0, 10));
+      pages = r.totalPaginas;
+      if (r.items.length) {
+        const { data, error } = await sb.rpc("arca_com_save", { p_org: org, p_rows: r.items });
+        if (error) throw new Error(error.message);
+        total += Number(data ?? 0);
+      }
     }
   }
   return { total };

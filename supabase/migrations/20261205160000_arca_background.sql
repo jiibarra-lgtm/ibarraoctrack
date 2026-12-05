@@ -100,3 +100,14 @@ begin
   d := replace(d, 'public.mp_ingest(v_org, p_args->''p_rows'', p_args->''p_status'')', 'public.mp_ingest(v_org, p_args->''p_rows'', nullif(p_args->''p_status'', ''null''::jsonb))');
   execute d;
 end $$;
+
+-- Liviano: saber si el Domicilio Fiscal está vacío (primera carga) y podar el registro de corridas (45 días)
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public.bg_call(text,text,jsonb)'::regprocedure);
+  d := replace(d, '    when ''bg_log'' then', '    when ''bg_dfe_empty'' then v := to_jsonb(not exists (select 1 from public.arca_comunicaciones c where c.org_id = v_org));
+    when ''bg_log'' then
+      delete from public.bg_runs where org_id = v_org and at < now() - interval ''45 days'';');
+  execute d;
+end $$;

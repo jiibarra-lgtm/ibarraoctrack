@@ -66,7 +66,7 @@ export async function syncMercadoPago(sb: SupabaseClient, org: string) {
   const { data: until } = await sb.rpc("mp_synced_until", { p_org: org });
   const st = { synced_until: typeof until === "string" ? until : null };
   const { token: tk, userId } = await token(sb, org);
-  const from = st?.synced_until ? new Date(Date.parse(st.synced_until) - 10 * 864e5) : new Date("2026-01-01T03:00:00Z");
+  const from = st?.synced_until ? new Date(Date.parse(st.synced_until) - 3 * 864e5) : new Date("2026-01-01T03:00:00Z");
   const to = new Date();
   let added = 0, error: string | null = null, complete = true, last: string | null = null;
 

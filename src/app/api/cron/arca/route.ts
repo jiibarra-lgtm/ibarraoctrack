@@ -26,12 +26,19 @@ export async function POST(req: NextRequest) {
       try { const r = await fn(); await log(task, true, describe(r)); return r; }
       catch (e) { await log(task, false, (e as Error).message); return null; }
     };
+    // Para no cargar la base: lo pesado (contabilidad, conciliación, vínculos) solo una vez por día (corrida de las 23)
+    // o cuando entraron comprobantes nuevos; el Domicilio Fiscal trae el año completo solo la primera vez.
+    const hour = nowAr().getUTCHours();
+    const daily = hour >= 22 || hour < 2;
+    const firstDfe = (await sb.rpc("bg_dfe_empty", { p_org: org })).data === true;
     const [emit, cdc, dfe, mp] = await Promise.all([
       run("emitidos_wsfe", () => syncEmitted(sb, org, 80), (r) => `${r.added} comprobantes nuevos`),
       run("constatacion", () => constatarPending(sb, org, 120), (r) => `${r.checked} constatados, ${r.rejected} rechazados`),
-      run("domicilio_fiscal", () => syncComunicaciones(sb, org), (r) => `${r.total} comunicaciones`),
+      run("domicilio_fiscal", () => syncComunicaciones(sb, org, firstDfe), (r) => `${r.total} comunicaciones`),
       run("mercado_pago", () => syncMercadoPago(sb, org), (r) => `${r.added} movimientos${r.complete ? "" : " (sigue en la próxima)"}`),
     ]);
+    const changed = (emit?.added ?? 0) > 0;
+    if (!daily && !changed) { report[org] = { emit, cdc, dfe, mp }; continue; }
     const call = async (fn: string) => { const { data, error } = await sb.rpc(fn, { p_org: org }); if (error) throw new Error(error.message); return data; };
     await run("vinculos_oc", () => call("arca_autolink"), (r) => `${r ?? 0} vínculos`);
     await run("conciliacion_gcba", () => call("bank_match_gcba"), (r) => `${r ?? 0} coincidencias`);

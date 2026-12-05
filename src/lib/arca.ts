@@ -40,9 +40,9 @@ export function inspectCertificate(certPem: string, privateKeyPem: string) {
   return { expiresAt: cert.validity.notAfter.toISOString(), subjectCuit: serial ? cleanCuit(serial) : null };
 }
 
-function post(url: string, body: string, action: string): Promise<string> {
+function post(url: string, body: string, action: string, timeoutMs = 25_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method: "POST", agent, timeout: 25_000, headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: action, "Content-Length": Buffer.byteLength(body) } }, (res) => {
+    const req = https.request(url, { method: "POST", agent, timeout: timeoutMs, headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: action, "Content-Length": Buffer.byteLength(body) } }, (res) => {
       let data = "";
       res.setEncoding("utf8");
       res.on("data", (c) => (data += c));
@@ -262,7 +262,7 @@ export async function constatar(auth: ArcaAuth, r: CdcRequest): Promise<CdcResul
     + `<CodAutorizacion>${r.cae.replace(/\D/g, "")}</CodAutorizacion>${doc}</CmpReq></ComprobanteConstatar></soapenv:Body></soapenv:Envelope>`;
   let res = "";
   for (const ns of CDC_NS) {
-    res = await post(WSCDC, body(ns), `${ns}ComprobanteConstatar`);
+    res = await post(WSCDC, body(ns), `${ns}ComprobanteConstatar`, 9_000);
     if (!/did not recognize the value of HTTP Header SOAPAction|no reconoci/i.test(res)) break;
   }
   const fault = tag(res, "faultstring");

@@ -202,12 +202,19 @@ export async function constatarPending(sb: SupabaseClient, org: string, max = 12
       out.push({ id: v.id, result: "error", message: msg.slice(0, 400) });
     }
   };
-  // De a 5 en paralelo, cortando a los 45 segundos
-  for (let i = 0; i < rows.length && !fatal && Date.now() - started < 45_000; i += 5) await Promise.all(rows.slice(i, i + 5).map(work));
-  if (fatal) throw new Error(fatal);
-  if (out.length) {
-    const { error: e2 } = await sb.rpc("arca_cdc_save", { p_org: org, p_rows: out });
+  // De a 5 en paralelo, guardando cada tanda y cortando a los 30 segundos (el servidor corta a los 60)
+  let saved = 0;
+  const flush = async () => {
+    const batch = out.slice(saved);
+    if (!batch.length) return;
+    const { error: e2 } = await sb.rpc("arca_cdc_save", { p_org: org, p_rows: batch });
     if (e2) throw new Error(e2.message);
+    saved = out.length;
+  };
+  for (let i = 0; i < rows.length && !fatal && Date.now() - started < 30_000; i += 5) {
+    await Promise.all(rows.slice(i, i + 5).map(work));
+    await flush();
   }
+  if (fatal) throw new Error(fatal);
   return { checked: out.length, rejected: out.filter((o) => o.result === "R").length, left: Math.max(0, rows.length - out.length) };
 }

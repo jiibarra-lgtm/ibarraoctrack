@@ -409,7 +409,7 @@ export async function ConstatacionTab({ sb, org, canEdit, hasCert }: { sb: Supab
   ]);
   const c = (x: { count: number | null }) => x.count ?? 0;
   const rows = (bad ?? []) as Cdc[];
-  const label: Record<string, [string, "danger" | "warn" | "neutral"]> = { R: ["Rechazado", "danger"], O: ["Válido con observación", "warn"], sin_cae: ["Sin CAE", "neutral"], error: ["No se pudo consultar", "neutral"] };
+  const label: Record<string, [string, "danger" | "warn" | "neutral"]> = { R: ["Rechazado", "danger"], O: ["Válido con observación", "warn"], sin_cae: ["No constatable", "neutral"], error: ["No se pudo consultar", "neutral"] };
   return (
     <div className="mt-5 space-y-5">
       <Card>
@@ -420,7 +420,7 @@ export async function ConstatacionTab({ sb, org, canEdit, hasCert }: { sb: Supab
           <Stat icon={CheckCircle2} label="Válidos en ARCA" value={String(c(ok))} tone="accent" sub={`de ${c(all)} comprobantes`} />
           <Stat icon={ShieldAlert} label="Rechazados por ARCA" value={String(c(rej))} tone={c(rej) ? "danger" : undefined} />
           <Stat icon={AlertTriangle} label="Válidos con observación" value={String(c(obs))} tone={c(obs) ? "warn" : undefined} />
-          <Stat icon={FileQuestion} label="Sin CAE para constatar" value={String(c(noCae))} />
+          <Stat icon={FileQuestion} label="No constatables" value={String(c(noCae))} />
           <Stat icon={CircleDashed} label="Falta constatar" value={String(c(pend) + c(err))} tone={c(pend) + c(err) ? "warn" : undefined} />
         </div>
         {!hasCert && <p className="px-4 pb-4 text-sm text-warn">Falta subir el certificado de ARCA.</p>}

@@ -185,7 +185,9 @@ export async function constatarPending(sb: SupabaseClient, org: string, max = 12
         date: v.issue_date, total: Number(v.total), cae: v.cae,
         docType: emitido ? v.doc_type : "80", docNumber: emitido ? v.doc_number : auth.cuit,
       });
-      out.push({ id: v.id, result: r.result, message: r.message });
+      // ARCA no constata algunos tipos (tiques, recibos, etc.): no es un rechazo del comprobante
+      if (r.result === "R" && /^4: .*CbteTipo/i.test(r.message ?? "")) out.push({ id: v.id, result: "sin_cae", message: "ARCA no permite constatar este tipo de comprobante (tique, recibo u otro)" });
+      else out.push({ id: v.id, result: r.result, message: r.message });
     } catch (e) {
       const msg = (e as Error).message;
       if (/600|601|602|no autorizado|notAuthorized/i.test(msg)) fatal = msg;

@@ -12,6 +12,8 @@ export type VoucherRow = {
   doc_type: string; doc_number: string; name: string; currency: string; exchange_rate: number;
   net_taxed: number; net_untaxed: number; exempt: number; other_taxes: number; vat: number; total: number;
   vat_detail: Record<string, { neto: number; iva: number }>;
+  /** ARCA lo informa con importe negativo (p. ej. liquidaciones a favor): se toma como crédito */
+  negative?: boolean;
 };
 export type ParsedFile = { file: string; direction: Direction; rows: VoucherRow[] };
 
@@ -132,7 +134,7 @@ export function parseComprobantes(text: string, fileName = ""): ParsedFile {
       cae: at(r, iCae).replace(/\D/g, ""), doc_type: at(r, iDocT), doc_number: at(r, iDocN).replace(/\D/g, ""), name: at(r, iName),
       currency: (at(r, iMon) || "ARS").replace(/^\$$/, "ARS").replace(/^PES$/, "ARS"), exchange_rate: arNumber(at(r, iTc)) || 1,
       net_taxed: iNeto >= 0 ? abs(iNeto) : netSum, net_untaxed: abs(iNoGrav), exempt: abs(iExe), other_taxes: abs(iOtros),
-      vat: iIva >= 0 ? abs(iIva) : vatSum, total: abs(iTotal), vat_detail: detail,
+      vat: iIva >= 0 ? abs(iIva) : vatSum, total: abs(iTotal), vat_detail: detail, negative: arNumber(at(r, iTotal)) < 0,
     });
   }
   return { file: fileName, direction, rows };

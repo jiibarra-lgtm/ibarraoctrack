@@ -292,9 +292,9 @@ export type VeComunicacion = {
 };
 
 export async function veComunicaciones(auth: ArcaAuth, desde: string, pagina = 1): Promise<{ items: VeComunicacion[]; totalPaginas: number }> {
-  // Solo la operación lleva namespace; authRequest, filter y sus campos van sin namespace (así lo exige el servicio)
-  const body = `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:typ="http://ve.tecno.afip.gov.ar/domain/service/ws/types"><soap:Header/><soap:Body>`
-    + `<typ:consultarComunicaciones><authRequest><token>${auth.token}</token><sign>${auth.sign}</sign><cuitRepresentada>${auth.cuit}</cuitRepresentada></authRequest>`
+  // authRequest y filter van sin namespace; los campos de authRequest, con el de core (así lo exige el servicio)
+  const body = `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:typ="http://ve.tecno.afip.gov.ar/domain/service/ws/types" xmlns:typ1="http://core.tecno.afip.gov.ar/model/ws/types"><soap:Header/><soap:Body>`
+    + `<typ:consultarComunicaciones><authRequest><typ1:token>${auth.token}</typ1:token><typ1:sign>${auth.sign}</typ1:sign><typ1:cuitRepresentada>${auth.cuit}</typ1:cuitRepresentada></authRequest>`
     + `<filter><fechaDesde>${desde}</fechaDesde><pagina>${pagina}</pagina><resultadosPorPagina>100</resultadosPorPagina></filter></typ:consultarComunicaciones></soap:Body></soap:Envelope>`;
   const res = await post(VE, body, "", 25_000, true);
   const fault = tag(res, "Text") ?? tag(res, "faultstring") ?? tag(res, "Reason");

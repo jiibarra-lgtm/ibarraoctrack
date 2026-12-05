@@ -180,11 +180,19 @@ export async function constatarPending(sb: SupabaseClient, org: string, max = 12
     if (!v.cae || !/^\d{14}$/.test(v.cae.replace(/\D/g, ""))) { out.push({ id: v.id, result: "sin_cae", message: "El comprobante no tiene CAE (puede ser CAEA, ticket o factura manual)" }); return; }
     const emitido = v.direction === "emitido";
     try {
-      const r = await constatar(auth, {
+      const req = {
         cuitEmisor: emitido ? auth.cuit : String(v.doc_number ?? ""), pointOfSale: v.point_of_sale, type: v.voucher_type, number: v.number,
         date: v.issue_date, total: Number(v.total), cae: v.cae,
         docType: emitido ? v.doc_type : "80", docNumber: emitido ? v.doc_number : auth.cuit,
-      });
+      };
+      let r = await constatar(auth, req);
+      // Estaciones de servicio y otros facturan con CAEA: se reintenta en ese modo
+      if (r.result === "R" && /^100:/m.test(r.message ?? "")) r = await constatar(auth, { ...req, mode: "CAEA" });
+      // Recibidos a nombre del DNI (persona física) en vez del CUIT
+      if (r.result === "R" && /^111:/m.test(r.message ?? "") && !emitido) {
+        const dni = auth.cuit.replace(/\D/g, "").slice(2, 10).replace(/^0+/, "");
+        r = await constatar(auth, { ...req, docType: "96", docNumber: dni });
+      }
       // ARCA no constata algunos tipos (tiques, recibos, etc.): no es un rechazo del comprobante
       if (r.result === "R" && /^4: .*CbteTipo/i.test(r.message ?? "")) out.push({ id: v.id, result: "sin_cae", message: "ARCA no permite constatar este tipo de comprobante (tique, recibo u otro)" });
       else out.push({ id: v.id, result: r.result, message: r.message });

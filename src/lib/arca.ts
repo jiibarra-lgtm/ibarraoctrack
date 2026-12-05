@@ -248,7 +248,7 @@ const CDC_NS = ["http://servicios1.afip.gob.ar/wscdc/", "http://servicios1.arca.
 
 export type CdcRequest = {
   cuitEmisor: string; pointOfSale: number; type: number; number: number; date: string; total: number; cae: string;
-  docType?: string | null; docNumber?: string | null;
+  docType?: string | null; docNumber?: string | null; mode?: "CAE" | "CAEA";
 };
 export type CdcResult = { result: "A" | "R" | "O"; message: string | null };
 
@@ -257,7 +257,7 @@ export async function constatar(auth: ArcaAuth, r: CdcRequest): Promise<CdcResul
     ? `<DocTipoReceptor>${r.docType}</DocTipoReceptor><DocNroReceptor>${r.docNumber.replace(/\D/g, "")}</DocNroReceptor>` : "";
   const body = (ns: string) => `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="${ns}"><soapenv:Header/><soapenv:Body><ComprobanteConstatar>`
     + `<Auth><Token>${auth.token}</Token><Sign>${auth.sign}</Sign><Cuit>${auth.cuit}</Cuit></Auth>`
-    + `<CmpReq><CbteModo>CAE</CbteModo><CuitEmisor>${cleanCuit(r.cuitEmisor)}</CuitEmisor><PtoVta>${r.pointOfSale}</PtoVta><CbteTipo>${r.type}</CbteTipo>`
+    + `<CmpReq><CbteModo>${r.mode ?? "CAE"}</CbteModo><CuitEmisor>${cleanCuit(r.cuitEmisor)}</CuitEmisor><PtoVta>${r.pointOfSale}</PtoVta><CbteTipo>${r.type}</CbteTipo>`
     + `<CbteNro>${r.number}</CbteNro><CbteFch>${r.date.replace(/-/g, "").slice(0, 8)}</CbteFch><ImpTotal>${Math.abs(r.total).toFixed(2)}</ImpTotal>`
     + `<CodAutorizacion>${r.cae.replace(/\D/g, "")}</CodAutorizacion>${doc}</CmpReq></ComprobanteConstatar></soapenv:Body></soapenv:Envelope>`;
   let res = "";

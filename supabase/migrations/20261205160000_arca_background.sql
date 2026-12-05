@@ -76,7 +76,7 @@ begin
     url := 'https://ibarraoctrack.vercel.app/api/cron/arca',
     headers := jsonb_build_object('Content-Type', 'application/json',
                  'x-cron-key', (select decrypted_secret from vault.decrypted_secrets where name = 'arca_cron_key')),
-    body := '{}'::jsonb, timeout_milliseconds := 5000);
+    body := '{}'::jsonb, timeout_milliseconds := 30000);
 end $$;
 revoke all on function public._arca_tick() from public, anon, authenticated;
 select cron.unschedule(jobid) from cron.job where jobname = 'arca-tick';

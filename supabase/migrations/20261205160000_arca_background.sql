@@ -90,3 +90,13 @@ begin
 end $$;
 revoke all on function public.mp_synced_until(uuid) from public, anon;
 grant execute on function public.mp_synced_until(uuid) to authenticated;
+
+-- JSON null (lo que manda el cliente cuando no hay datos) ≠ NULL de SQL
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public.bg_call(text,text,jsonb)'::regprocedure);
+  d := replace(d, 'public.arca_ticket(v_org, p_args->>''p_service'', p_args->''p_data'')', 'public.arca_ticket(v_org, p_args->>''p_service'', nullif(p_args->''p_data'', ''null''::jsonb))');
+  d := replace(d, 'public.mp_ingest(v_org, p_args->''p_rows'', p_args->''p_status'')', 'public.mp_ingest(v_org, p_args->''p_rows'', nullif(p_args->''p_status'', ''null''::jsonb))');
+  execute d;
+end $$;

@@ -111,3 +111,7 @@ begin
       delete from public.bg_runs where org_id = v_org and at < now() - interval ''45 days'';');
   execute d;
 end $$;
+
+-- Limpieza diaria del historial de pg_cron y pg_net (para que la base no crezca)
+select cron.unschedule(jobid) from cron.job where jobname = 'cron-cleanup';
+select cron.schedule('cron-cleanup', '17 6 * * *', $c$delete from cron.job_run_details where end_time < now() - interval '7 days'; delete from net._http_response where created < now() - interval '2 days'$c$);

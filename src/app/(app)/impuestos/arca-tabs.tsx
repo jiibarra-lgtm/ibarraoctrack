@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { businessDay, IVA_DAY, iibbBalances, ivaBalances } from "@/lib/taxes";
 import { guessJurisdiction } from "@/lib/jurisdictions";
 import { monthRows, type Monthly, type Withholding } from "./tax-tabs";
-import { AnnualLimitForm, ConstatarButton, JurisdictionSelect, LinkOrderButton, RefreshSuppliersButton } from "./arca-ui";
+import { AnnualLimitForm, ComunicacionCheck, ComunicacionesSync, ConstatarButton, JurisdictionSelect, LinkOrderButton, RefreshSuppliersButton } from "./arca-ui";
 
 const N = (x: unknown) => Number(x ?? 0) || 0;
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -440,6 +440,50 @@ export async function ConstatacionTab({ sb, org, canEdit, hasCert }: { sb: Supab
             ))}
           </div>
         )}
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+const nowMs = () => Date.now();
+// Domicilio Fiscal Electrónico: notificaciones de ARCA traídas por web service
+// ---------------------------------------------------------------------------
+type Com = { id: number; fecha_publicacion: string | null; fecha_vencimiento: string | null; sistema_desc: string | null; estado_desc: string | null; estado: number | null; asunto: string; prioridad: number | null; tiene_adjunto: boolean; revisada: boolean; synced_at: string };
+
+export async function ComunicacionesTab({ sb, org }: { sb: SupabaseClient; org: string }) {
+  const { data } = await sb.from("arca_comunicaciones").select("id, fecha_publicacion, fecha_vencimiento, sistema_desc, estado_desc, estado, asunto, prioridad, tiene_adjunto, revisada, synced_at")
+    .eq("org_id", org).order("fecha_publicacion", { ascending: false }).limit(300);
+  const rows = (data ?? []) as Com[];
+  const last = rows.reduce<string | null>((a, r) => (!a || r.synced_at > a ? r.synced_at : a), null);
+  const stale = !last || nowMs() - Date.parse(last) > 6 * 3600e3;
+  const pend = rows.filter((r) => !r.revisada);
+  return (
+    <div className="mt-5 space-y-5">
+      <Card>
+        <CardHeader title="Domicilio Fiscal Electrónico"
+          description="Las comunicaciones que ARCA te deja en el domicilio fiscal, traídas directo de ARCA por web service. El sistema solo las lista: para leerlas y que queden notificadas, abrilas en ARCA → Domicilio Fiscal Electrónico."
+          action={<ComunicacionesSync auto={stale} />} />
+        {rows.length === 0 ? <EmptyState title="Sin comunicaciones" description={last ? "ARCA no tiene comunicaciones del último año." : "Tocá Actualizar para traerlas."} /> : (
+          <div className="divide-y divide-card-border">
+            {rows.map((c) => (
+              <div key={c.id} className={cn("flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm", !c.revisada && "bg-warn/5")}>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">{c.asunto || "(sin asunto)"}</div>
+                  <div className="text-xs text-fg-muted">
+                    {c.fecha_publicacion ? formatDate(c.fecha_publicacion) : "—"} · {c.sistema_desc ?? "ARCA"}{c.estado_desc ? ` · ${c.estado_desc} en ARCA` : ""}{c.tiene_adjunto ? " · con adjunto" : ""}
+                    {c.fecha_vencimiento ? ` · vence ${formatDate(c.fecha_vencimiento)}` : ""} · n.º {c.id}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {(c.prioridad ?? 9) <= 1 && <Badge tone="danger">Prioridad alta</Badge>}
+                  <ComunicacionCheck id={c.id} revisada={c.revisada} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {pend.length > 0 && <p className="px-4 pb-4 text-xs text-fg-muted">{pend.length} sin marcar como vistas.</p>}
       </Card>
     </div>
   );

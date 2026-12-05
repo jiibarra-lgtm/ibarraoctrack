@@ -40,9 +40,9 @@ export function inspectCertificate(certPem: string, privateKeyPem: string) {
   return { expiresAt: cert.validity.notAfter.toISOString(), subjectCuit: serial ? cleanCuit(serial) : null };
 }
 
-function post(url: string, body: string, action: string, timeoutMs = 25_000): Promise<string> {
+function post(url: string, body: string, action: string, timeoutMs = 25_000, soap12 = false): Promise<string> {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method: "POST", agent, timeout: timeoutMs, headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: action, "Content-Length": Buffer.byteLength(body) } }, (res) => {
+    const req = https.request(url, { method: "POST", agent, timeout: timeoutMs, headers: soap12 ? { "Content-Type": `application/soap+xml; charset=utf-8${action ? `; action="${action}"` : ""}`, "Content-Length": Buffer.byteLength(body) } : { "Content-Type": "text/xml; charset=utf-8", SOAPAction: action, "Content-Length": Buffer.byteLength(body) } }, (res) => {
       let data = "";
       res.setEncoding("utf8");
       res.on("data", (c) => (data += c));
@@ -232,7 +232,7 @@ export async function serviceAuth(rpc: ArcaRpc, tickets: TicketRpc, service: str
   } catch (e) {
     const msg = (e as Error).message;
     if (/notAuthorized|no autorizado|Computador no autorizado|cms.cert.untrusted|alcance/i.test(msg)) {
-      throw new Error(`El certificado no tiene permiso para "${service}". En ARCA → Administrador de Relaciones de Clave Fiscal → Nueva relación → buscá "${service === PADRON_SERVICE ? "Consulta de Constancia de Inscripción" : service === "wscdc" ? "Constatación de Comprobantes (wscdc)" : service}" y asocialo al computador fiscal "octrack".`);
+      throw new Error(`El certificado no tiene permiso para "${service}". En ARCA → Administrador de Relaciones de Clave Fiscal → Nueva relación → buscá "${service === PADRON_SERVICE ? "Consulta de Constancia de Inscripción" : service === "wscdc" ? "Constatación de Comprobantes (wscdc)" : service === "veconsumerws" ? "Consulta y lectura de Comunicaciones (Ventanilla Electrónica)" : service}" y asocialo al computador fiscal "octrack".`);
     }
     throw e;
   }
@@ -276,4 +276,35 @@ export async function constatar(auth: ArcaAuth, r: CdcRequest): Promise<CdcResul
   }
   if (result === "A") return { result: obs.length ? "O" : "A", message: obs.join(" · ") || null };
   return { result: "R", message: [...errs, ...obs].join(" · ") || "Rechazado por ARCA" };
+}
+
+// ---------------------------------------------------------------------------
+// Domicilio Fiscal Electrónico / Ventanilla Electrónica (WSCCOMU, "veconsumerws").
+// Solo se LISTAN las comunicaciones: no se abren por web service, así ARCA no las
+// marca como leídas por el sistema (se leen en ARCA).
+// ---------------------------------------------------------------------------
+export const VE_SERVICE = "veconsumerws";
+const VE = "https://infraestructura.afip.gob.ar/ve-ws/services/veconsumer";
+
+export type VeComunicacion = {
+  id: number; fechaPublicacion: string | null; fechaVencimiento: string | null; sistema: string | null; sistemaDesc: string | null;
+  estado: number | null; estadoDesc: string | null; asunto: string; prioridad: number | null; tieneAdjunto: boolean;
+};
+
+export async function veComunicaciones(auth: ArcaAuth, desde: string, pagina = 1): Promise<{ items: VeComunicacion[]; totalPaginas: number }> {
+  const body = `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:typ="http://ve.tecno.afip.gov.ar/domain/service/ws/types" xmlns:typ1="http://core.tecno.afip.gov.ar/model/ws/types"><soap:Header/><soap:Body>`
+    + `<typ:consultarComunicaciones><typ:authRequest><typ1:token>${auth.token}</typ1:token><typ1:sign>${auth.sign}</typ1:sign><typ1:cuitRepresentada>${auth.cuit}</typ1:cuitRepresentada></typ:authRequest>`
+    + `<typ:filter><typ:fechaDesde>${desde}</typ:fechaDesde><typ:pagina>${pagina}</typ:pagina><typ:resultadosPorPagina>100</typ:resultadosPorPagina></typ:filter></typ:consultarComunicaciones></soap:Body></soap:Envelope>`;
+  const res = await post(VE, body, "", 25_000, true);
+  const fault = tag(res, "Text") ?? tag(res, "faultstring") ?? tag(res, "Reason");
+  if (/Fault>/.test(res)) throw new Error(`ARCA (Domicilio Fiscal Electrónico): ${unescapeXml(fault ?? "error")}`);
+  const blocks = [...res.matchAll(/<(?:\w+:)?(?:ComunicacionSimplificada|items)>((?:(?!<(?:\w+:)?(?:ComunicacionSimplificada|items)>)[\s\S])*?<(?:\w+:)?idComunicacion>[\s\S]*?)<\/(?:\w+:)?(?:ComunicacionSimplificada|items)>/g)].map((m) => m[1]);
+  const num = (x: string | null) => (x == null || x === "" ? null : Number(x));
+  const items = blocks.map((b) => ({
+    id: Number(tag(b, "idComunicacion")), fechaPublicacion: tag(b, "fechaPublicacion"), fechaVencimiento: tag(b, "fechaVencimiento"),
+    sistema: tag(b, "sistemaPublicador"), sistemaDesc: tag(b, "sistemaPublicadorDesc") ? unescapeXml(tag(b, "sistemaPublicadorDesc")!) : null,
+    estado: num(tag(b, "estado")), estadoDesc: tag(b, "estadoDesc"), asunto: unescapeXml(tag(b, "asunto") ?? ""), prioridad: num(tag(b, "prioridad")),
+    tieneAdjunto: tag(b, "tieneAdjunto") === "true",
+  })).filter((c) => Number.isFinite(c.id) && c.id > 0);
+  return { items, totalPaginas: Number(tag(res, "totalPaginas") ?? 1) || 1 };
 }

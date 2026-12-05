@@ -14,13 +14,13 @@ import { RetentionCertificates } from "./certificates";
 import { after } from "next/server";
 import { canBill } from "@/lib/billing";
 import { autoMaintainArca, refreshPadron, syncEmitted } from "@/lib/tax-sync";
-import { CircuitoTab, ComprasTab, ConstatacionTab, JurisdiccionesTab, ObligacionesTab, ProveedoresTab } from "./arca-tabs";
+import { CircuitoTab, ComprasTab, ComunicacionesTab, ConstatacionTab, JurisdiccionesTab, ObligacionesTab, ProveedoresTab } from "./arca-tabs";
 import { SyncEmittedButton } from "./tax-ui";
 import { CierreTab, GananciasTab, LibroTab, RetencionesTab, VencimientosTab, type TaxSettings, type Withholding } from "./tax-tabs";
 
 export const maxDuration = 60;
 
-const VIEWS = [["iva", "IVA del mes"], ["circuito", "Circuito de facturas"], ["compras", "Compras vs ARCA"], ["constatacion", "Constatación ARCA"], ["obligaciones", "Obligaciones y VEP"], ["jurisdicciones", "IIBB y jurisdicciones"], ["proveedores", "Proveedores"], ["libro", "Libro IVA Digital"], ["retenciones", "Retenciones y saldos"], ["ganancias", "Ganancias"], ["vencimientos", "Vencimientos y padrón"], ["cierre", "Cierre de mes"]] as const;
+const VIEWS = [["iva", "IVA del mes"], ["circuito", "Circuito de facturas"], ["compras", "Compras vs ARCA"], ["constatacion", "Constatación ARCA"], ["domicilio", "Domicilio fiscal"], ["obligaciones", "Obligaciones y VEP"], ["jurisdicciones", "IIBB y jurisdicciones"], ["proveedores", "Proveedores"], ["libro", "Libro IVA Digital"], ["retenciones", "Retenciones y saldos"], ["ganancias", "Ganancias"], ["vencimientos", "Vencimientos y padrón"], ["cierre", "Cierre de mes"]] as const;
 const DEFAULT_SETTINGS = { iibb_rate: 3, iibb_day: 15, autonomos: false, autonomos_day: 5, gni: 5151802.5, special_deduction: 5151802.5, other_deductions: 0, ganancias_paid: 0, padron: null, padron_previous: null, padron_checked_at: null, padron_error: null, emitted_synced_at: null, emitted_sync_error: null };
 const ageMin = (iso: string | null) => (iso ? (Date.now() - Date.parse(iso)) / 60000 : Infinity);
 const nowArIso = () => new Date(Date.now() - 3 * 3600e3).toISOString();
@@ -169,6 +169,7 @@ export default async function ImpuestosPage({ searchParams }: { searchParams: Pr
 
       {view === "circuito" ? <>{monthPicker}<CircuitoTab sb={s.supabase} org={org} m={m} etapa={sp.etapa} canEdit={writable} /></>
         : view === "compras" ? <>{monthPicker}<ComprasTab sb={s.supabase} org={org} m={m} /></>
+        : view === "domicilio" ? <ComunicacionesTab sb={s.supabase} org={org} />
         : view === "constatacion" ? <ConstatacionTab sb={s.supabase} org={org} canEdit={billing} hasCert={Boolean(st.has_cert)} />
         : view === "obligaciones" ? <ObligacionesTab sb={s.supabase} org={org} ownCuit={ownCuit} monthly={monthly} wh={wh} iibbRate={Number(settings.iibb_rate)} iibbDay={Number(settings.iibb_day)} />
         : view === "jurisdicciones" ? <>{monthPicker}<JurisdiccionesTab sb={s.supabase} org={org} m={m} emitted={em} wh={wh} monthly={monthly} recibidosOther={percep} settings={(tsData ?? {}) as { annual_limit?: string | null; annual_limit_label?: string | null }} canEdit={billing} /></>

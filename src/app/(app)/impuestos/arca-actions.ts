@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrg } from "@/lib/session";
 import { canBill } from "@/lib/billing";
-import { constatarPending, loadApocrifos, refreshSupplierPadron } from "@/lib/tax-sync";
+import { constatarPending, loadApocrifos, refreshSupplierPadron, syncComunicaciones } from "@/lib/tax-sync";
 
 type R<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const uuid = z.string().uuid();
@@ -73,4 +73,24 @@ export async function runConstatacion(): Promise<R<{ checked: number; rejected: 
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
+}
+
+/** Trae del Domicilio Fiscal Electrónico la lista de comunicaciones (sin abrirlas). */
+export async function runComunicaciones(): Promise<R<{ total: number }>> {
+  const s = await requireOrg();
+  try {
+    const r = await syncComunicaciones(s.supabase, s.org.org_id);
+    revalidatePath("/impuestos");
+    return { ok: true, total: r.total };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function markComunicacion(id: number, revisada: boolean): Promise<R<object>> {
+  const s = await requireOrg();
+  const { error } = await s.supabase.rpc("arca_com_mark", { p_org: s.org.org_id, p_id: id, p_revisada: revisada });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/impuestos");
+  return { ok: true };
 }

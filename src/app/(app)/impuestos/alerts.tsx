@@ -20,7 +20,7 @@ export async function TaxAlerts({ sb, org, monthly, wh, iibbRate, iibbDay, sircr
 }) {
   const now = nowAr(), today = now.slice(0, 10), cur = now.slice(0, 7), prev = shift(cur, -1);
   const since = daysAgoIso(30);
-  const [{ data: att }, { data: obs }, { data: notData }, { data: mails }, { data: cbus }, { data: risks }, { data: mailOnly }, { data: own }] = await Promise.all([
+  const [{ data: att }, { data: obs }, { data: notData }, { data: mails }, { data: cbus }, { data: risks }, { data: mailOnly }, { data: own }, { data: dfe }] = await Promise.all([
     sb.from("einvoice_attempts").select("kind, receiver, total, error, created_at").eq("org_id", org).gte("created_at", since).order("created_at", { ascending: false }).limit(10),
     sb.from("arca_emissions").select("voucher_type, point_of_sale, number, receiver_name, total, observations, created_at").eq("org_id", org).not("observations", "is", null).gte("created_at", since).order("created_at", { ascending: false }).limit(10),
     sb.from("tax_notices_overview").select("id, at, source, system, title, severity, kind, vep_number, seen_at, paid_movement_id").eq("org_id", org)
@@ -33,12 +33,21 @@ export async function TaxAlerts({ sb, org, monthly, wh, iibbRate, iibbDay, sircr
       .lte("issue_date", daysAgoIso(10).slice(0, 10)).gte("issue_date", daysAgoIso(75).slice(0, 10)).limit(20),
     // nuestras propias facturas emitidas en ese período: si el mail que "parece de proveedor" es una de estas, es nuestra
     sb.from("arca_vouchers_overview").select("issue_date, total").eq("org_id", org).eq("direction", "emitido").gte("issue_date", daysAgoIso(80).slice(0, 10)).limit(3000),
+    // Domicilio Fiscal Electrónico (traído de ARCA por web service), sin marcar como visto
+    sb.from("arca_comunicaciones").select("id, asunto, fecha_publicacion, sistema_desc, prioridad").eq("org_id", org).eq("revisada", false)
+      .gte("fecha_publicacion", daysAgoIso(120)).order("fecha_publicacion", { ascending: false }).limit(10),
   ]);
   type Notice = { id: string; at: string; source: string; system: string; title: string; severity: "danger" | "warn" | "info"; kind: string; vep_number: string | null; seen_at: string | null; paid_movement_id: string | null };
   const notices = (notData ?? []) as Notice[];
   const unseen = notices.filter((n) => !n.seen_at);
   type Item = { tone: "danger" | "warn" | "info"; title: string; detail: string; noticeId?: string };
   const items: Item[] = [];
+
+  // 0: comunicaciones nuevas en el Domicilio Fiscal Electrónico
+  const dfeRows = (dfe ?? []) as { id: number; asunto: string; fecha_publicacion: string | null; sistema_desc: string | null; prioridad: number | null }[];
+  if (dfeRows.length) items.push({ tone: dfeRows.some((d) => (d.prioridad ?? 9) <= 1) ? "danger" : "warn",
+    title: `${dfeRows.length} comunicación${dfeRows.length > 1 ? "es" : ""} de ARCA en el Domicilio Fiscal Electrónico`,
+    detail: dfeRows.slice(0, 3).map((d) => `${d.fecha_publicacion ? formatDate(d.fecha_publicacion) : ""} ${d.asunto}`).join(" · ") + " · leelas en ARCA y marcalas en la pestaña Domicilio fiscal" });
 
   // 1: facturas rechazadas u observadas por ARCA
   for (const a of (att ?? []) as { kind: string; receiver: string; total: string; error: string; created_at: string }[])

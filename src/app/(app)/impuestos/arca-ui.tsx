@@ -2,13 +2,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Link2, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
+import { Check, Link2, RefreshCw, ShieldCheck, Undo2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlays";
 import { Input } from "@/components/ui/primitives";
 import { formatDate, formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
-import { linkVoucherToOrder, refreshSuppliersNow, runConstatacion, saveAnnualLimit, searchOrders, setJurisdiction } from "./arca-actions";
+import { linkVoucherToOrder, markComunicacion, refreshSuppliersNow, runComunicaciones, runConstatacion, saveAnnualLimit, searchOrders, setJurisdiction } from "./arca-actions";
 
 /** Vincular a mano una factura emitida con su orden de compra (o quitar el vínculo). */
 export function LinkOrderButton({ voucherId, linked, total, name }: { voucherId: string; linked: boolean; total: number; name: string }) {
@@ -124,4 +124,31 @@ export function ConstatarButton({ pending }: { pending: number }) {
   };
   if (busy) return <Button size="sm" variant="secondary" onClick={() => { stop.current = true; }}>Constatando… {done} · Parar</Button>;
   return <Button size="sm" onClick={run} disabled={!pending}><ShieldCheck /> {pending ? `Constatar ${pending} pendientes` : "Todo constatado"}</Button>;
+}
+
+/** Trae la lista del Domicilio Fiscal Electrónico; se dispara sola si hace más de 6 horas que no se actualiza. */
+export function ComunicacionesSync({ auto }: { auto: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const run = React.useCallback(async (quiet: boolean) => {
+    setBusy(true);
+    const r = await runComunicaciones();
+    setBusy(false);
+    if (!r.ok) toast.error(r.error, { duration: 20000 });
+    else { router.refresh(); if (!quiet) toast.success("Domicilio fiscal actualizado"); }
+  }, [router]);
+  const done = React.useRef(false);
+  React.useEffect(() => { if (auto && !done.current) { done.current = true; void run(true); } }, [auto, run]);
+  return <Button size="sm" variant="secondary" loading={busy} onClick={() => run(false)}>{!busy && <RefreshCw />} Actualizar</Button>;
+}
+
+export function ComunicacionCheck({ id, revisada }: { id: number; revisada: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  return (
+    <Button size="sm" variant={revisada ? "ghost" : "secondary"} loading={busy}
+      onClick={async () => { setBusy(true); const r = await markComunicacion(id, !revisada); setBusy(false); if (!r.ok) toast.error(r.error); else router.refresh(); }}>
+      {!busy && (revisada ? <Undo2 /> : <Check />)} {revisada ? "Volver a pendiente" : "Ya la vi"}
+    </Button>
+  );
 }

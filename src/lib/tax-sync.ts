@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { arcaAuth, CDC_SERVICE, constatar, getPersona, getVoucher, lastVoucher, PADRON_SERVICE, serviceAuth, type ArcaRpc, type TicketRpc } from "@/lib/arca";
+import { arcaAuth, CDC_SERVICE, constatar, VE_SERVICE, veComunicaciones, getPersona, getVoucher, lastVoucher, PADRON_SERVICE, serviceAuth, type ArcaRpc, type TicketRpc } from "@/lib/arca";
 import { VAT_RATES } from "@/lib/einvoice";
 import { parseApocrifos } from "@/lib/apocrifos";
 
@@ -219,4 +219,22 @@ export async function constatarPending(sb: SupabaseClient, org: string, max = 12
   }
   if (fatal) throw new Error(fatal);
   return { checked: out.length, rejected: out.filter((o) => o.result === "R").length, left: Math.max(0, rows.length - out.length) };
+}
+
+/** Trae la lista de comunicaciones del Domicilio Fiscal Electrónico (último año). No las abre. */
+export async function syncComunicaciones(sb: SupabaseClient, org: string) {
+  const { rpc, tickets } = arcaRpcs(sb, org);
+  const auth = await serviceAuth(rpc, tickets, VE_SERVICE);
+  const desde = new Date(Date.now() - 350 * 864e5).toISOString().slice(0, 10);
+  let total = 0;
+  for (let p = 1, pages = 1; p <= pages && p <= 10; p++) {
+    const r = await veComunicaciones(auth, desde, p);
+    pages = r.totalPaginas;
+    if (r.items.length) {
+      const { data, error } = await sb.rpc("arca_com_save", { p_org: org, p_rows: r.items });
+      if (error) throw new Error(error.message);
+      total += Number(data ?? 0);
+    }
+  }
+  return { total };
 }

@@ -10,7 +10,7 @@ import { IVA_CONDITIONS } from "@/lib/einvoice";
 import { PadronButton, PrintButton, TaxSettingsForm } from "./tax-ui";
 
 export type Monthly = { month: string; direction: "emitido" | "recibido"; vouchers: number; total: string; vat: string; net: string; other_taxes: string };
-export type Withholding = { month: string; ret_iibb: string; ret_ganancias: string; ret_iva: string; ret_suss: string; ret_otras: string; sircreb: string; percepciones: string; imp_cheque?: string; imp_cheque_cred?: string; creditos?: string };
+export type Withholding = { month: string; ret_iibb: string; ret_ganancias: string; ret_iva: string; ret_suss: string; ret_otras: string; sircreb: string; percepciones: string; imp_cheque?: string; imp_cheque_cred?: string; creditos?: string; ganancias_origen?: "arca" | "estimada" };
 export type TaxSettings = {
   iibb_rate: number; iibb_day: number; autonomos: boolean; autonomos_day: number; gni: number; special_deduction: number; other_deductions: number; ganancias_paid: number;
   padron: Persona | null; padron_previous: Persona | null; padron_checked_at: string | null; padron_error: string | null;
@@ -69,9 +69,9 @@ export function RetencionesTab({ monthly, wh, settings }: { monthly: Monthly[]; 
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat icon={Percent} label={`Percepciones ${year}`} value={formatMoney(s("percepciones"))} sub="en facturas recibidas" />
         <Stat icon={Landmark} label="Retenciones de IVA" value={formatMoney(s("ret_iva"))} sub="en cobros" />
-        <Stat icon={Landmark} label="Retenciones de IIBB" value={formatMoney(s("ret_iibb"))} sub="en cobros" />
+        <Stat icon={Landmark} label="Retenciones de IIBB" value={formatMoney(s("ret_iibb"))} sub="estimadas (1,5% de cada cobro del GCBA)" />
         <Stat icon={Banknote} label="SIRCREB" value={formatMoney(s("sircreb"))} sub="Banco Ciudad" />
-        <Stat icon={Landmark} label="Retenciones de Ganancias" value={formatMoney(s("ret_ganancias"))} sub="en cobros" />
+        <Stat icon={Landmark} label="Retenciones de Ganancias" value={formatMoney(s("ret_ganancias"))} sub="según ARCA (Mis Retenciones); los meses que ARCA todavía no informó, estimadas" />
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <Card className="overflow-hidden">
@@ -106,14 +106,14 @@ export function RetencionesTab({ monthly, wh, settings }: { monthly: Monthly[]; 
         </Card>
       </div>
       <Card className="mt-5 overflow-hidden">
-        <CardHeader title="Detalle por mes" description="Percepciones en compras, retenciones en cobros y SIRCREB del banco" />
+        <CardHeader title="Detalle por mes" description="Percepciones en compras (ARCA), retenciones de Ganancias e IVA de ARCA (Mis Retenciones; con * las estimadas porque ARCA todavía no las informó), IIBB estimadas y SIRCREB del banco" />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm tabular">
             <thead className="text-xs text-fg-subtle"><tr className="border-b border-border"><th className="px-5 py-2 text-left font-medium">Mes</th><th className="px-2 text-right font-medium">Percepciones</th><th className="px-2 text-right font-medium">Ret. IVA</th><th className="px-2 text-right font-medium">Ret. IIBB</th><th className="px-2 text-right font-medium">Ret. Ganancias</th><th className="px-2 text-right font-medium">SUSS</th><th className="px-5 text-right font-medium">SIRCREB</th></tr></thead>
             <tbody className="divide-y divide-border">
               {[...whBy.values()].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 12).map((w) => (
                 <tr key={w.month}><td className="px-5 py-2">{monthLabel(w.month)}</td><td className="px-2 text-right">{formatMoney(w.percepciones)}</td><td className="px-2 text-right">{formatMoney(w.ret_iva)}</td>
-                  <td className="px-2 text-right">{formatMoney(w.ret_iibb)}</td><td className="px-2 text-right">{formatMoney(w.ret_ganancias)}</td><td className="px-2 text-right">{formatMoney(w.ret_suss)}</td><td className="px-5 text-right">{formatMoney(w.sircreb)}</td></tr>
+                  <td className="px-2 text-right">{formatMoney(w.ret_iibb)}</td><td className="px-2 text-right" title={w.ganancias_origen === "arca" ? "Dato de ARCA (Mis Retenciones)" : "Estimado: ARCA todavía no lo informó"}>{formatMoney(w.ret_ganancias)}{w.ganancias_origen === "arca" ? "" : " *"}</td><td className="px-2 text-right">{formatMoney(w.ret_suss)}</td><td className="px-5 text-right">{formatMoney(w.sircreb)}</td></tr>
               ))}
             </tbody>
           </table>

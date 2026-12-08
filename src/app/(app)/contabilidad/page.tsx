@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Contabilidad" };
 const VIEWS = [["diario", "Libro diario"], ["mayor", "Mayor"], ["balance", "Sumas y saldos"], ["estados", "Resultados y patrimonio"], ["plan", "Plan de cuentas"]] as const;
 const nowAr = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 const ymd = /^\d{4}-\d{2}-\d{2}$/;
-const SOURCE: Record<string, string> = { venta: "Venta", compra: "Compra", banco: "Banco", caja: "Caja", cheque: "Cheque", cheque_estado: "Cheque", iibb: "IIBB", apertura: "Apertura", manual: "Manual" };
+const SOURCE: Record<string, string> = { venta: "Venta", compra: "Compra", banco: "Banco", caja: "Caja", cheque: "Cheque", cheque_estado: "Cheque", iibb: "IIBB", apertura: "Apertura", manual: "Manual", mercadopago: "Mercado Pago", ajuste_ret_gan: "Ret. Ganancias ARCA" };
 
 export default async function ContabilidadPage({ searchParams }: { searchParams: Promise<{ v?: string; from?: string; to?: string; a?: string }> }) {
   const sp = await searchParams;
@@ -58,6 +58,18 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
         <Stat icon={Scale} label="Sumas" value={st.cuadra ? "Cuadra" : "No cuadra"} tone={st.cuadra ? "accent" : "danger"} sub={`activo ${formatMoney(st.activo)}`} />
         <Stat icon={BookOpen} label="A revisar / en tránsito" value={formatMoney(review)} tone={Math.abs(review) > 1 ? "warn" : undefined} sub="extracciones sin pasar a caja, partidas sin clasificar" />
       </div>
+
+      <details className="mt-4 rounded-xl border border-card-border bg-field px-4 py-3 text-sm">
+        <summary className="cursor-pointer font-medium">De dónde sale cada número</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-fg-muted">
+          <li><b>Ventas, compras e IVA:</b> comprobantes de ARCA (Mis Comprobantes y web service), verificados contra ARCA mes por mes y constatados uno por uno.</li>
+          <li><b>Retenciones de Ganancias e IVA:</b> ARCA (Mis Retenciones). Los meses que ARCA todavía no informó usan la estimación (2% sobre lo que pasa de $224.000 en cada cobro del GCBA) y se corrigen solos cuando ARCA los publica.</li>
+          <li><b>Retenciones de IIBB del GCBA:</b> estimadas (1,5% de cada cobro). SIRCREB e impuesto al cheque: del banco.</li>
+          <li><b>Banco:</b> avisos por mail del Banco Ciudad (no el extracto): mayo y junio casi sin datos, por eso el banco y deudores no cierran del todo.</li>
+          <li><b>Mercado Pago (1.1.12):</b> cobros, comisiones y retenciones informados por Mercado Pago. Los retiros de MP a otra cuenta no se ven, así que el saldo de MP en libros puede ser mayor al real.</li>
+          <li><b>Caja y cheques:</b> lo que se carga a mano en Tesorería.</li>
+        </ul>
+      </details>
 
       <div className="mb-4 mt-5 flex flex-wrap items-center gap-3">
         <div className="inline-flex flex-wrap rounded-full border border-card-border bg-field p-1">

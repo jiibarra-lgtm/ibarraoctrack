@@ -93,3 +93,27 @@ begin
   d := replace(d, E'\n  select count(*) into v_n', snip);
   execute d;
 end $$;
+
+-- Cuenta corriente con proveedores: facturas de ARCA (recibidas) contra pagos vistos en el banco (transferencias al CUIT del proveedor)
+create or replace view public.supplier_ledger with (security_invoker = true) as
+select v.org_id, v.doc_number as cuit, v.issue_date as fecha, 'factura'::text as tipo,
+  (case when v.credit_note then 'NC ' else '' end) || coalesce(v.letter, '') || ' ' || lpad(v.point_of_sale::text, 5, '0') || '-' || lpad(v.number::text, 8, '0') as detalle,
+  case when v.credit_note then 0 else round(abs(v.total) * coalesce(nullif(v.exchange_rate, 0), 1), 2) end as debe,
+  case when v.credit_note then round(abs(v.total) * coalesce(nullif(v.exchange_rate, 0), 1), 2) else 0 end as haber,
+  v.name as nombre, v.id::text as ref
+from public.arca_vouchers_overview v
+where v.direction = 'recibido' and v.doc_number is not null and v.doc_number <> ''
+union all
+select b.org_id, b.counterpart_cuit, b.mov_date, 'pago', 'Banco: ' || coalesce(b.counterpart_name, b.detail), 0, b.amount, b.counterpart_name, b.id::text
+from public.bank_movements b
+where b.direction = 'out' and b.counterpart_cuit is not null and b.counterpart_cuit <> '' and b.amount > 0;
+
+create or replace view public.supplier_balances with (security_invoker = true) as
+select org_id, cuit,
+  (array_agg(nombre order by (tipo = 'factura') desc, fecha desc) filter (where nombre is not null))[1] as nombre,
+  round(sum(debe), 2) as facturado, round(sum(haber) filter (where tipo = 'factura'), 2) as notas_credito,
+  round(sum(haber) filter (where tipo = 'pago'), 2) as pagado, round(sum(debe) - sum(haber), 2) as saldo,
+  max(fecha) filter (where tipo = 'factura') as ultima_factura, max(fecha) filter (where tipo = 'pago') as ultimo_pago,
+  count(*) filter (where tipo = 'factura') as facturas, count(*) filter (where tipo = 'pago') as pagos
+from public.supplier_ledger
+group by org_id, cuit;

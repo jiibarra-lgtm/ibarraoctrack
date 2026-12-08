@@ -84,20 +84,9 @@ export async function lookupPersona(sb: SupabaseClient, org: string, cuit: strin
  * Revisa de a `max` por vez, empezando por los que nunca se revisaron. Si ARCA no da acceso, guarda el error y corta.
  */
 export async function refreshSupplierPadron(sb: SupabaseClient, org: string, max = 25) {
-  const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const retry = new Date(Date.now() - 864e5).toISOString();
-  const [{ data: risks }, { data: done }] = await Promise.all([
-    sb.from("supplier_risks").select("cuit, name, last_date").eq("org_id", org).order("last_date", { ascending: false }).limit(500),
-    sb.from("supplier_padron").select("cuit, checked_at, error").eq("org_id", org).limit(1000),
-  ]);
-  const seen = new Map(((done ?? []) as { cuit: string; checked_at: string; error: string | null }[]).map((x) => [x.cuit, x]));
-  const own = new Set<string>();
-  const todo = ((risks ?? []) as { cuit: string; name: string }[]).filter((r) => {
-    if (own.has(r.cuit)) return false;
-    own.add(r.cuit);
-    const s = seen.get(r.cuit);
-    return !s || s.checked_at < (s.error ? retry : since);
-  }).slice(0, max);
+  const { data: todoData, error: todoErr } = await sb.rpc("supplier_padron_todo", { p_org: org, p_max: max });
+  if (todoErr) throw new Error(todoErr.message);
+  const todo = (todoData ?? []) as { cuit: string; name: string }[];
   if (!todo.length) return { checked: 0, error: null as string | null };
   const { rpc, tickets } = arcaRpcs(sb, org);
   const rows: Record<string, unknown>[] = [];

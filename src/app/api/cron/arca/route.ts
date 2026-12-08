@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { bgClient, bgOrgs } from "@/lib/bg-client";
-import { constatarPending, syncComunicaciones, syncEmitted } from "@/lib/tax-sync";
+import { constatarPending, refreshSupplierPadron, syncComunicaciones, syncEmitted } from "@/lib/tax-sync";
 import { syncMercadoPago } from "@/lib/mercadopago";
 
 /**
@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     if (!daily && !changed) { report[org] = { emit, cdc, dfe, mp }; continue; }
     const call = async (fn: string) => { const { data, error } = await sb.rpc(fn, { p_org: org }); if (error) throw new Error(error.message); return data; };
     await run("vinculos_oc", () => call("arca_autolink"), (r) => `${r ?? 0} vínculos`);
+    await run("padron_proveedores", () => refreshSupplierPadron(sb, org, 25), (r) => `${r.checked} proveedores revisados en el padrón${r.error ? ` (${r.error.slice(0, 120)})` : ""}`);
     await run("sentido_transferencias", () => call("bank_direction_from_history"), (r) => `${r ?? 0} transferencias clasificadas como salida por historial`);
     await run("conciliacion_gcba", () => call("bank_match_gcba"), (r) => `${r ?? 0} coincidencias`);
     // Contabilidad del mes y del anterior, siempre desde los comprobantes de ARCA ya actualizados

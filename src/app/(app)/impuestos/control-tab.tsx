@@ -18,7 +18,7 @@ type NoComp = { arca_voucher_id: string; issue_date: string; voucher_type: numbe
 /** Lo que ARCA dice de vos (Cuentas Tributarias y Portal IVA), leído con tu sesión, contra lo que tiene el sistema. */
 export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: string }) {
   const [{ data: pData }, { data: cData }, { data: nData }] = await Promise.all([
-    sb.from("arca_portal").select("source, rows, fetched_at").eq("org_id", org).in("source", ["ctacte_deudas", "ctacte_venc", "ctacte_ddjj_pend", "ctacte_pagos"]),
+    sb.from("arca_portal").select("source, rows, fetched_at").eq("org_id", org).in("source", ["ctacte_deudas", "ctacte_venc", "ctacte_ddjj_pend", "ctacte_pagos", "sircreb_padron", "sifere_ddjj", "facilidades", "fiscalizaciones", "mensajes_cumplimiento"]),
     sb.from("arca_iva_control").select("*").eq("org_id", org).order("periodo", { ascending: false }),
     sb.from("arca_iva_no_computado").select("*").eq("org_id", org).order("iva", { ascending: false }).limit(500),
   ]);
@@ -29,6 +29,16 @@ export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: str
   const venc = p.get("ctacte_venc")?.rows ?? [];
   const ddjj = p.get("ctacte_ddjj_pend")?.rows ?? [];
   const pagos = p.get("ctacte_pagos")?.rows ?? [];
+  const sircreb = p.get("sircreb_padron")?.rows ?? [];
+  const sifere = p.get("sifere_ddjj")?.rows ?? [];
+  const planes = p.get("facilidades")?.rows ?? [];
+  const fisc = p.get("fiscalizaciones")?.rows ?? [];
+  const msgs = p.get("mensajes_cumplimiento")?.rows ?? [];
+  const alic = (r: Record<string, string>) => Number((r["Alícuota"] ?? "").replace(",", ".")) || 0;
+  const sircrebHoy = sircreb[0];
+  const sifereRect = sifere.filter((r) => / - [1-9]$/.test(r.anticipo ?? ""));
+  const sifereMonto = (pred: (r: Record<string, string>) => boolean) => sifere.filter(pred).reduce((a, r) => a + money(r.monto), 0);
+  const planesVig = planes.filter((r) => !/Cancelado|Refinanciado|Caduc/i.test(r.situacion ?? ""));
   const deuda = deudas.reduce((a, r) => a + money(r["Saldo"]), 0);
   const vencido = deudas.filter((r) => { const [d, m, y] = (r["Vencimiento"] ?? "").split("/"); return y && `${y}-${m}-${d}` < new Date().toISOString().slice(0, 10); });
   const ivaPerdido = noComp.reduce((a, r) => a + N(r.iva), 0);
@@ -95,6 +105,31 @@ export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: str
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="SIRCREB: lo que te retiene el banco por IIBB" description="Alícuota que la Comisión Arbitral le informa a los bancos cada mes (SIFERE Web). Sube cuando hay DDJJ de IIBB sin presentar o con diferencias." />
+          {sircreb.length === 0 ? <EmptyState title="Sin datos" /> : (
+            <div className="divide-y divide-card-border text-sm">
+              {sircreb.map((r, i) => <div key={i} className="flex justify-between px-4 py-2"><span>{r["Mes/Año"]}</span><span className={cn("font-medium", alic(r) >= 1 && "text-danger")}>{r["Alícuota"] ? `${r["Alícuota"]}%` : (r["Filtrado"] ?? "no incluido")}</span></div>)}
+            </div>
+          )}
+          {sircrebHoy && alic(sircrebHoy) >= 1 && <p className="px-4 pb-3 text-xs text-danger">Este mes te retienen {sircrebHoy["Alícuota"]}% de cada depósito. Pedile al contador que revise el riesgo fiscal en Convenio Multilateral para que baje.</p>}
+        </Card>
+        <Card>
+          <CardHeader title="Ingresos Brutos (SIFERE)" description={sifereRect.length ? `${new Set(sifereRect.map((r) => r.anticipo?.slice(0, 7))).size} anticipos rectificados; pagado en las rectificativas: ${formatMoney(sifereMonto((r) => { const [d, m, y] = (r.fecha ?? "").split("/"); return `${y}-${m}-${d}` >= "2026-11-20"; }))}` : undefined} />
+          {sifere.length === 0 ? <EmptyState title="Sin datos" /> : (
+            <div className="max-h-96 divide-y divide-card-border overflow-y-auto text-sm">
+              {sifere.map((r, i) => <div key={i} className="flex justify-between px-4 py-2"><span>Anticipo {r.anticipo}<span className="block text-xs text-fg-muted">{r.formulario?.replace(/^\d+ - /, "")} · {r.fecha}</span></span><span className="font-medium">{r.monto ?? ""}</span></div>)}
+            </div>
+          )}
+        </Card>
+        <Card>
+          <CardHeader title="Planes de pago, fiscalizaciones y avisos de ARCA" />
+          <div className="divide-y divide-card-border text-sm">
+            <div className="px-4 py-2">{planesVig.length ? <span className="text-warn">{planesVig.length} plan(es) de pago vigente(s)</span> : `Sin planes de pago vigentes (${planes.length} históricos, todos cancelados)`}</div>
+            <div className="px-4 py-2">{(() => { const f = fisc.find((x) => x.tipo === "fiscalizaciones"); return !f ? "Fiscalizaciones: sin dato" : Number(f.abiertas) > 0 ? <span className="text-danger">{f.abiertas} fiscalización(es) abierta(s)</span> : "Sin fiscalizaciones abiertas"; })()}{fisc.filter((f) => f.tipo === "verificacion").length > 0 && <span className="block text-xs text-fg-muted">Verificaciones: {fisc.filter((f) => f.tipo === "verificacion").map((f) => `${f.orden} ${f.estado}`).join(" · ")}</span>}</div>
+            {msgs.map((m, i) => <div key={i} className="px-4 py-2"><span className="font-medium">{m.tema}</span><span className="block text-xs text-fg-muted">{m.detalle}</span></div>)}
+          </div>
+        </Card>
         <Card>
           <CardHeader title="Deudas y vencimientos (Cuentas Tributarias)" />
           {deudas.length + venc.length === 0 ? <EmptyState title="Sin deudas" /> : (

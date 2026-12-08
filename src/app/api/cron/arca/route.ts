@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     if (!daily && !changed) { report[org] = { emit, cdc, dfe, mp }; continue; }
     const call = async (fn: string) => { const { data, error } = await sb.rpc(fn, { p_org: org }); if (error) throw new Error(error.message); return data; };
     await run("vinculos_oc", () => call("arca_autolink"), (r) => `${r ?? 0} vínculos`);
+    await run("sentido_transferencias", () => call("bank_direction_from_history"), (r) => `${r ?? 0} transferencias clasificadas como salida por historial`);
     await run("conciliacion_gcba", () => call("bank_match_gcba"), (r) => `${r ?? 0} coincidencias`);
     // Contabilidad del mes y del anterior, siempre desde los comprobantes de ARCA ya actualizados
     const t = nowAr();

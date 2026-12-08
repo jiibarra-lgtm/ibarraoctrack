@@ -131,7 +131,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
 
   const list = (view === "entradas" ? movs.filter((m) => m.direction === "in") : view === "salidas" ? movs.filter((m) => m.direction === "out")
     : view === "sin" ? unexplained : view === "dudosos" ? unknown : movs).slice(0, 300);
-  const SRC: Record<string, string> = { saldo: "deducido por el saldo", regla: "por contraparte conocida", usuario: "marcado por vos" };
+  const SRC: Record<string, string> = { saldo: "deducido por el saldo", regla: "por contraparte conocida", usuario: "marcado por vos", historial: "salida: a ese CUIT siempre le pagaste (revisalo)" };
 
   return (
     <>

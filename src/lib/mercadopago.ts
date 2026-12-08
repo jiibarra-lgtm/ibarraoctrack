@@ -42,12 +42,17 @@ function toRow(p: Pay, me: number) {
   // Cargos que paga el vendedor (nosotros): MP los informa uno por uno con su tipo ("fee" = comisión/envío, "tax" = retención/impuesto)
   const mine = (p.charges_details ?? []).filter((c) => !c.accounts?.from || c.accounts.from === "collector");
   const taxCharges = mine.filter((c) => c.type === "tax");
-  const taxesFromCharges = n2(taxCharges.reduce((a, c) => a + (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0), 0));
+  const otherCharges = mine.filter((c) => c.type !== "tax");
+  const amt = (c: { amounts?: { original?: number; refunded?: number } }) => (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0);
+  const taxesFromCharges = n2(taxCharges.reduce((a, c) => a + amt(c), 0));
+  const feesFromCharges = n2(otherCharges.reduce((a, c) => a + amt(c), 0));
   const feeDetails = (p.fee_details ?? []).filter((f) => f.fee_payer !== "payer").reduce((a, f) => a + (Number(f.amount) || 0), 0);
-  const net = p.transaction_details?.net_received_amount != null ? n2(p.transaction_details.net_received_amount) : n2(gross - feeDetails - taxesFromCharges);
-  const taxes = direction === "in" ? taxesFromCharges : n2(p.taxes_amount);
-  // Todo lo demás entre bruto y neto son comisiones/cargos de MP y Mercado Libre
-  const fee = direction === "in" ? Math.max(0, n2(gross - net - taxes)) : 0;
+  // Con el detalle de cargos de MP (comisiones, envío, impuestos) el neto se calcula de ahí: el net_received de MP a veces incluye otras cosas
+  const byCharges = mine.length > 0;
+  const taxes = direction === "in" ? (byCharges ? taxesFromCharges : n2(p.taxes_amount)) : n2(p.taxes_amount);
+  const fee = direction === "in" ? (byCharges ? feesFromCharges : n2(feeDetails)) : 0;
+  const net = byCharges ? n2(gross - fee - taxes)
+    : p.transaction_details?.net_received_amount != null ? n2(p.transaction_details.net_received_amount) : n2(gross - fee - taxes);
   const payerName = [p.payer?.first_name, p.payer?.last_name].filter(Boolean).join(" ").trim();
   return {
     mp_id: p.id, direction, date_created: p.date_created, date_approved: p.date_approved ?? null, release_date: p.money_release_date ?? null,

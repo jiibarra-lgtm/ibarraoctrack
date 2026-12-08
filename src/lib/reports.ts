@@ -2,7 +2,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { toCsv, type Col } from "@/lib/csv";
 import { orderRefs } from "@/lib/billing-load";
-import { invoiceLabel } from "@/lib/billing";
 import { PO_STATUS_LABEL, type PoStatus } from "@/lib/po/schema";
 
 type R = Record<string, unknown>;
@@ -105,32 +104,45 @@ export const REPORTS: Record<string, Def> = {
     },
   },
   facturas: {
-    label: "Facturas emitidas", description: "Facturas a organismos con cobrado, retenciones y saldo.",
+    label: "Facturas emitidas (ARCA)", description: "Cada factura emitida según ARCA (Mis Comprobantes / web service), con su orden de compra, el depósito del banco, el aviso SIGAF y el estado de cobro.",
     build: async (sb, org, r) => {
-      const d = await rows(range(sb.from("invoice_balances").select("*").eq("org_id", org), "issue_date", r).order("issue_date", { ascending: false }).limit(10000));
-      const refs = await orderRefs(sb, d.map((x) => x.purchase_order_id as string));
-      return toCsv(d, [
-        { header: "Factura", value: (x) => invoiceLabel(x as never) }, { header: "Fecha", value: (x) => x.issue_date, type: "date" },
-        { header: "Vence", value: (x) => x.due_date, type: "date" }, { header: "OC", value: (x) => refs.get(x.purchase_order_id as string)?.label },
-        { header: "Organismo", value: (x) => refs.get(x.purchase_order_id as string)?.customer }, { header: "Total", value: (x) => x.total_amount, type: "money" },
-        { header: "Cobrado (banco)", value: (x) => x.cash_received, type: "money" }, { header: "Retenciones", value: (x) => x.withholdings, type: "money" },
-        { header: "Saldo", value: (x) => x.balance, type: "money" }, { header: "Estado", value: (x) => x.collection_status },
-        { header: "Días de atraso", value: (x) => (Number(x.days_overdue) > 0 ? x.days_overdue : ""), type: "number" },
+      const [d, ov] = await Promise.all([
+        rows(range(sb.from("invoice_collections").select("*").eq("org_id", org), "issue_date", r).order("issue_date", { ascending: false }).limit(10000)),
+        rows(sb.from("arca_vouchers_overview").select("id, letter, po_number").eq("org_id", org).eq("direction", "emitido").gte("issue_date", r.from ?? "2000-01-01").lte("issue_date", r.to ?? "2100-12-31").limit(10000)),
+      ]);
+      const meta = new Map(ov.map((x) => [x.id as string, x]));
+      // Una factura puede tener más de un depósito: una fila por factura, sumando
+      const by = new Map<string, R & { dep: number; ri: number; rg: number; paid: string | null }>();
+      for (const x of d) {
+        const k = x.id as string;
+        const cur = by.get(k) ?? { ...x, dep: 0, ri: 0, rg: 0, paid: null };
+        cur.dep += Number(x.deposit_amount ?? 0); cur.ri += Number(x.ret_iibb ?? 0); cur.rg += Number(x.ret_ganancias ?? 0);
+        if (x.paid_on && (!cur.paid || String(x.paid_on) > cur.paid)) cur.paid = String(x.paid_on);
+        by.set(k, cur);
+      }
+      const nro = (x: R) => `${meta.get(x.id as string)?.letter ?? ""} ${String(x.point_of_sale).padStart(5, "0")}-${String(x.number).padStart(8, "0")}`.trim();
+      return toCsv([...by.values()], [
+        { header: "Fecha", value: (x) => x.issue_date, type: "date" }, { header: "Comprobante", value: (x) => nro(x) },
+        { header: "Cliente", value: (x) => x.name }, { header: "CUIT", value: (x) => x.doc_number },
+        { header: "OC", value: (x) => meta.get(x.id as string)?.po_number }, { header: "Total (ARCA)", value: (x) => x.total, type: "money" },
+        { header: "Depositado (banco)", value: (x) => (x.dep ? x.dep : ""), type: "money" },
+        { header: "Ret. IIBB (estimada)", value: (x) => (x.ri ? x.ri : ""), type: "money" }, { header: "Ret. Ganancias (estimada)", value: (x) => (x.rg ? x.rg : ""), type: "money" },
+        { header: "Fecha de cobro", value: (x) => x.paid, type: "date" }, { header: "Aviso SIGAF", value: (x) => x.sigaf_notified, type: "date" },
+        { header: "Estado", value: (x) => (x.dep ? "Cobrada" : x.sigaf_notified ? "Aviso SIGAF, depósito no visto" : "Sin señal de cobro") },
       ]);
     },
   },
   cobros: {
-    label: "Cobros y retenciones", description: "Cada cobro con el detalle de retenciones (IIBB, Ganancias, IVA, SUSS).",
+    label: "Cobros del GCBA (banco)", description: "Cada depósito del banco imputado a una factura de ARCA, con las retenciones estimadas (IIBB 1,5%, Ganancias 2%). Fuente del banco: avisos de Banco Ciudad.",
     build: async (sb, org, r) => {
-      const d = await rows(range(sb.from("collections").select("*, sales_invoices(invoice_type, point_of_sale, number)").eq("org_id", org).eq("status", "confirmado"), "payment_date", r).order("payment_date", { ascending: false }).limit(10000));
-      const refs = await orderRefs(sb, d.map((x) => x.purchase_order_id as string));
+      const d = await rows(sb.from("invoice_collections").select("*").eq("org_id", org).gte("paid_on", r.from ?? "2000-01-01").lte("paid_on", r.to ?? "2100-12-31")
+        .order("paid_on", { ascending: false }).limit(10000));
       return toCsv(d, [
-        { header: "Fecha", value: (x) => x.payment_date, type: "date" }, { header: "Organismo", value: (x) => refs.get(x.purchase_order_id as string)?.customer },
-        { header: "OC", value: (x) => refs.get(x.purchase_order_id as string)?.label }, { header: "Factura", value: (x) => invoiceLabel(x.sales_invoices as never) },
-        { header: "Recibido", value: (x) => x.amount_received, type: "money" }, { header: "Ret. IIBB", value: (x) => x.ret_iibb, type: "money" },
-        { header: "Ret. Ganancias", value: (x) => x.ret_ganancias, type: "money" }, { header: "Ret. IVA", value: (x) => x.ret_iva, type: "money" },
-        { header: "Ret. SUSS", value: (x) => x.ret_suss, type: "money" }, { header: "Otras", value: (x) => x.ret_otras, type: "money" },
-        { header: "Cancela", value: (x) => x.applied_amount, type: "money" }, { header: "Medio", value: (x) => x.method }, { header: "Referencia", value: (x) => x.reference },
+        { header: "Fecha depósito", value: (x) => x.paid_on, type: "date" }, { header: "Cliente", value: (x) => x.name },
+        { header: "Factura", value: (x) => `${String(x.point_of_sale).padStart(5, "0")}-${String(x.number).padStart(8, "0")}` }, { header: "Fecha factura", value: (x) => x.issue_date, type: "date" },
+        { header: "Total factura", value: (x) => x.total, type: "money" }, { header: "Depositado", value: (x) => x.deposit_amount, type: "money" },
+        { header: "Ret. IIBB (estimada)", value: (x) => x.ret_iibb, type: "money" }, { header: "Ret. Ganancias (estimada)", value: (x) => x.ret_ganancias, type: "money" },
+        { header: "Días de cobro", value: (x) => x.days_to_pay, type: "number" }, { header: "Cómo se imputó", value: (x) => (x.method === "sigaf" ? "Aviso SIGAF" : x.method === "monto" ? "Por importe" : x.method) },
       ]);
     },
   },

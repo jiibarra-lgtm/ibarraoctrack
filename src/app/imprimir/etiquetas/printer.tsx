@@ -49,7 +49,7 @@ async function renderLabel(pdfjs: PdfJs, p: Pending, preview: boolean): Promise<
   return crop(c);
 }
 
-export function LabelPrinter({ auto, preview = false }: { auto: boolean; preview?: boolean }) {
+export function LabelPrinter({ auto, preview = false, qr = null }: { auto: boolean; preview?: boolean; qr?: string | null }) {
   const [pdfjs, setPdfjs] = React.useState<PdfJs | null>(null);
   const [sheets, setSheets] = React.useState<Sheet[]>([]);
   const [status, setStatus] = React.useState("Cargando…");
@@ -158,7 +158,7 @@ export function LabelPrinter({ auto, preview = false }: { auto: boolean; preview
           {auto && <p style={{ color: "#666", fontSize: 13, margin: "10px 0 0" }}>Dejá esta pestaña abierta. Para que imprima sin preguntar, abrila con el acceso directo “Etiquetas ML” (Chrome con impresión silenciosa).</p>}
         </div>
         <div className="lbl-print">
-          {sheets.map((s) => <LabelSheet key={s.shipment} s={s} />)}
+          {sheets.map((s) => <LabelSheet key={s.shipment} s={s} qr={qr} />)}
         </div>
       </div>
     </>
@@ -167,7 +167,7 @@ export function LabelPrinter({ auto, preview = false }: { auto: boolean; preview
 
 const btn: React.CSSProperties = { background: "#111", color: "#fff", border: 0, borderRadius: 8, padding: "8px 14px", fontWeight: 600, cursor: "pointer", fontSize: 14 };
 
-function LabelSheet({ s }: { s: Sheet }) {
+function LabelSheet({ s, qr }: { s: Sheet; qr: string | null }) {
   const units = s.items.reduce((a, i) => a + i.qty, 0);
   return (
     <div className="lbl-sheet">
@@ -197,21 +197,34 @@ function LabelSheet({ s }: { s: Sheet }) {
       <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "4mm" }}>
         <div style={{ border: "1.5px dashed #888", padding: "2mm", maxHeight: "100%", display: "flex" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={s.img} alt={`Etiqueta envío ${s.shipment}`} style={{ maxWidth: "150mm", maxHeight: "172mm", objectFit: "contain", display: "block" }} />
+          <img src={s.img} alt={`Etiqueta envío ${s.shipment}`} style={{ maxWidth: "104mm", maxHeight: "150mm", objectFit: "contain", display: "block" }} />
         </div>
       </div>
-      <div style={{ textAlign: "center", fontSize: 10, color: "#666", marginTop: "-2mm" }}>✂ Recortá por la línea punteada y pegá la etiqueta en el paquete</div>
+      <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3mm", marginBottom: "3mm" }}>✂ Recortá la etiqueta y pegala en el paquete</div>
 
-      {/* Marca */}
-      <div style={{ borderTop: "1px solid #ccc", margin: "3mm 7mm 0", padding: "3mm 0 5mm", display: "flex", alignItems: "center", gap: "5mm" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/remito-logo.jpg" alt="Ibarra Insumos" style={{ height: "16mm", width: "auto" }} />
-        <div style={{ fontSize: 12, lineHeight: 1.4 }}>
-          <div style={{ fontSize: 15, fontWeight: 700 }}>¡Gracias por tu compra!</div>
-          <div>Ibarra Insumos · fabricante y distribuidor · más de 40 años</div>
-          <div style={{ color: "#444" }}>¿Algún problema con tu pedido? Escribinos por la mensajería de Mercado Libre y lo resolvemos rápido.</div>
+      {/* Tarjeta de agradecimiento para meter en la caja */}
+      <div style={{ margin: "0 auto 5mm", width: "150mm", border: "1.5px dashed #888", borderRadius: "3mm", padding: "4mm 5mm", display: "flex", gap: "5mm", alignItems: "center" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/remito-logo.jpg" alt="Ibarra Insumos" style={{ height: "11mm", width: "auto", display: "block" }} />
+          <div style={{ fontSize: 17, fontWeight: 800, marginTop: "2.5mm" }}>¡Gracias por tu compra!</div>
+          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1mm" }}>
+            Somos Ibarra Insumos, fabricante y distribuidor con más de 40 años. Preparamos tu pedido con cuidado.
+          </div>
+          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1.5mm", fontWeight: 600 }}>
+            ¿Te llegó todo bien? Nos ayudás mucho calificando la compra en Mercado Libre: Mis compras → tu compra → Opinar.
+          </div>
+          <div style={{ fontSize: 10.5, color: "#444", marginTop: "1.5mm" }}>Si algo no está bien, escribinos por la mensajería de la compra antes de reclamar: lo resolvemos rápido.</div>
         </div>
+        {qr && (
+          <div style={{ textAlign: "center", flexShrink: 0 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={qr} alt="QR Mis compras" style={{ width: "26mm", height: "26mm", display: "block" }} />
+            <div style={{ fontSize: 9, marginTop: "1mm" }}>Escaneá para opinar</div>
+          </div>
+        )}
       </div>
+      <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3.5mm", marginBottom: "2mm" }}>✂ Recortá la tarjeta y metela en la caja</div>
     </div>
   );
 }

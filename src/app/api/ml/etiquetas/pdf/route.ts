@@ -13,6 +13,7 @@ export async function GET(req: NextRequest) {
   const r = await ml.raw(`/shipment_labels?shipment_ids=${id}&response_type=pdf`);
   if (!r.ok) return NextResponse.json({ error: `Mercado Libre respondió ${r.status}` }, { status: 502 });
   const order = req.nextUrl.searchParams.get("order");
-  if (req.nextUrl.searchParams.get("preview") !== "1") await s.supabase.from("ml_label_prints").upsert({ org_id: s.org.org_id, shipment_id: Number(id), order_id: order && /^\d+$/.test(order) ? Number(order) : null }, { onConflict: "org_id,shipment_id", ignoreDuplicates: true });
+  // se anota siempre (también en vista previa): al bajarla, ML la marca como impresa y si no, la automática no la vería más
+  await s.supabase.from("ml_label_prints").upsert({ org_id: s.org.org_id, shipment_id: Number(id), order_id: order && /^\d+$/.test(order) ? Number(order) : null }, { onConflict: "org_id,shipment_id", ignoreDuplicates: true });
   return new NextResponse(await r.arrayBuffer(), { headers: { "content-type": "application/pdf", "cache-control": "no-store" } });
 }

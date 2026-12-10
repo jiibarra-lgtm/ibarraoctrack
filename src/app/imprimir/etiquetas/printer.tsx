@@ -190,7 +190,6 @@ function LabelSheet({ s }: { s: Sheet }) {
         </div>
         <div style={{ marginTop: "3mm", fontSize: 12, color: "#333", display: "flex", gap: 12, flexWrap: "wrap" }}>
           <span>Venta {s.orders.join(", ")}</span>{s.buyer && <span>Comprador: {s.buyer}</span>}<span>Envío {s.shipment}</span>
-          {s.reprint && <span style={{ fontWeight: 700 }}>REIMPRESIÓN</span>}
         </div>
       </div>
 

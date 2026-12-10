@@ -51,7 +51,7 @@ export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEd
   const go = async () => { setBusy(true); const r = await saveLabelPrefs(p); setBusy(false); if (r.ok) toast.success("Etiquetas guardadas"); else toast.error(r.error); };
   return (
     <Card id="etiquetas">
-      <CardHeader title="Etiquetas" description="Qué imprime el botón «Etiquetas» (Resumen y Stats) cuando lo tocás." />
+      <CardHeader title="Etiquetas" description="Qué imprime el botón «Etiquetas» y la impresión automática, y qué lleva la hoja de cada venta." />
       <CardBody>
         <Row label="Qué ventas" hint="Siempre sólo las listas para despachar (sin Full).">
           <Seg value={p.scope} onChange={(v) => set("scope", v)} options={[["pendientes", "Todo lo pendiente"], ["hoy", "Sólo ventas de hoy"]]} />
@@ -67,6 +67,22 @@ export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEd
         </Row>
         <Row label="Formato">
           <Seg value={p.format} onChange={(v) => set("format", v)} options={[["pdf", "PDF (impresora común)"], ["zpl", "Zebra (térmica)"]]} />
+        </Row>
+        <Row label="Hoja por venta" hint="Lo que sale en la hoja A4 de cada venta, además de la etiqueta de Mercado Libre.">
+          <div className="space-y-2">
+            <Check checked={p.content} onChange={(v) => set("content", v)} label="Contenido del paquete arriba" hint="Qué va adentro, cantidades, variante y SKU, en grande" />
+            <Check checked={p.card} onChange={(v) => set("card", v)} label="Tarjeta de agradecimiento" hint="Para recortar y meter en la caja" />
+            {p.card && (
+              <div className="ml-6 space-y-2 border-l border-border pl-3">
+                <Check checked={p.cardRate} onChange={(v) => set("cardRate", v)} label="Pedir que califiquen la compra" />
+                <Check checked={p.cardQr} onChange={(v) => set("cardQr", v)} label="QR para calificar" hint="Lleva a Mis compras de Mercado Libre" />
+                <label className="block text-xs text-fg-muted">Mensaje propio (opcional, si lo dejás vacío va el de siempre)
+                  <textarea value={p.cardMsg} maxLength={280} onChange={(e) => set("cardMsg", e.target.value)} rows={3} placeholder="Ej.: ¡Gracias por elegirnos! Cualquier consulta escribinos por la mensajería de la compra."
+                    className="mt-1 block w-full rounded-lg border border-card-border bg-field px-3 py-2 text-sm text-fg" />
+                </label>
+              </div>
+            )}
+          </div>
         </Row>
         {canEdit && <div className="pt-3"><Button onClick={go} loading={busy}>Guardar</Button></div>}
       </CardBody>

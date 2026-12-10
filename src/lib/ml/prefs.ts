@@ -5,9 +5,19 @@ export type LabelPrefs = {
   onlyNew: boolean;                    // sólo las que todavía no se imprimieron
   flex: boolean;                       // incluir envíos Flex
   colecta: boolean;                    // incluir Colecta / despacho en agencia
+  // hoja A4 por venta (Etiquetas → Imprimir)
+  content: boolean;                    // "contenido del paquete" arriba de todo
+  card: boolean;                       // tarjeta de agradecimiento recortable
+  cardQr: boolean;                     // QR a "Mis compras" para calificar
+  cardRate: boolean;                   // pedir que califiquen la compra
+  cardMsg: string;                     // texto propio de la tarjeta (vacío = el de siempre)
 };
-export const DEFAULT_LABELS: LabelPrefs = { format: "pdf", scope: "pendientes", onlyNew: true, flex: true, colecta: true };
-export const labelPrefs = (v: unknown): LabelPrefs => ({ ...DEFAULT_LABELS, ...(v && typeof v === "object" ? (v as Partial<LabelPrefs>) : {}) });
+export const DEFAULT_LABELS: LabelPrefs = { format: "pdf", scope: "pendientes", onlyNew: true, flex: true, colecta: true, content: true, card: true, cardQr: true, cardRate: true, cardMsg: "" };
+export const labelPrefs = (v: unknown): LabelPrefs => {
+  const p = { ...DEFAULT_LABELS, ...(v && typeof v === "object" ? (v as Partial<LabelPrefs>) : {}) };
+  p.cardMsg = typeof p.cardMsg === "string" ? p.cardMsg.slice(0, 280) : "";
+  return p;
+};
 
 export type ProfitRules = {
   shipMode: "estimado" | "ninguno" | "fijo";  // envío a cargo del vendedor

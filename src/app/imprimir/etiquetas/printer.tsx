@@ -49,7 +49,10 @@ async function renderLabel(pdfjs: PdfJs, p: Pending, preview: boolean): Promise<
   return crop(c);
 }
 
-export function LabelPrinter({ auto, preview = false, qr = null }: { auto: boolean; preview?: boolean; qr?: string | null }) {
+type Design = { content: boolean; card: boolean; rate: boolean; msg: string };
+const DEF_DESIGN: Design = { content: true, card: true, rate: true, msg: "" };
+
+export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DESIGN }: { auto: boolean; preview?: boolean; qr?: string | null; design?: Design }) {
   const [pdfjs, setPdfjs] = React.useState<PdfJs | null>(null);
   const [sheets, setSheets] = React.useState<Sheet[]>([]);
   const [status, setStatus] = React.useState("Cargando…");
@@ -158,7 +161,7 @@ export function LabelPrinter({ auto, preview = false, qr = null }: { auto: boole
           {auto && <p style={{ color: "#666", fontSize: 13, margin: "10px 0 0" }}>Dejá esta pestaña abierta. Para que imprima sin preguntar, abrila con el acceso directo “Etiquetas ML” (Chrome con impresión silenciosa).</p>}
         </div>
         <div className="lbl-print">
-          {sheets.map((s) => <LabelSheet key={s.shipment} s={s} qr={qr} />)}
+          {sheets.map((s) => <LabelSheet key={s.shipment} s={s} qr={qr} d={design} />)}
         </div>
       </div>
     </>
@@ -167,12 +170,12 @@ export function LabelPrinter({ auto, preview = false, qr = null }: { auto: boole
 
 const btn: React.CSSProperties = { background: "#111", color: "#fff", border: 0, borderRadius: 8, padding: "8px 14px", fontWeight: 600, cursor: "pointer", fontSize: 14 };
 
-function LabelSheet({ s, qr }: { s: Sheet; qr: string | null }) {
+function LabelSheet({ s, qr, d }: { s: Sheet; qr: string | null; d: Design }) {
   const units = s.items.reduce((a, i) => a + i.qty, 0);
   return (
     <div className="lbl-sheet">
       {/* Qué va en el paquete: arriba de todo */}
-      <div style={{ borderBottom: "3px solid #000", padding: "6mm 7mm 4mm" }}>
+      {d.content && <div style={{ borderBottom: "3px solid #000", padding: "6mm 7mm 4mm" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 12, textTransform: "uppercase", letterSpacing: 1, fontWeight: 700 }}>
           <span>Contenido del paquete · {units} unidad{units === 1 ? "" : "es"}</span>
           <span>{s.logistic}{s.deadline ? ` · despachar ${dm(s.deadline)}` : ""}</span>
@@ -191,7 +194,7 @@ function LabelSheet({ s, qr }: { s: Sheet; qr: string | null }) {
         <div style={{ marginTop: "3mm", fontSize: 12, color: "#333", display: "flex", gap: 12, flexWrap: "wrap" }}>
           <span>Venta {s.orders.join(", ")}</span>{s.buyer && <span>Comprador: {s.buyer}</span>}<span>Envío {s.shipment}</span>
         </div>
-      </div>
+      </div>}
 
       {/* Etiqueta de Mercado Libre, tal cual la da ML */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "4mm" }}>
@@ -203,17 +206,18 @@ function LabelSheet({ s, qr }: { s: Sheet; qr: string | null }) {
       <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3mm", marginBottom: "3mm" }}>✂ Recortá la etiqueta y pegala en el paquete</div>
 
       {/* Tarjeta de agradecimiento para meter en la caja */}
+      {d.card && <>
       <div style={{ margin: "0 auto 5mm", width: "150mm", border: "1.5px dashed #888", borderRadius: "3mm", padding: "4mm 5mm", display: "flex", gap: "5mm", alignItems: "center" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/remito-logo.jpg" alt="Ibarra Insumos" style={{ height: "11mm", width: "auto", display: "block" }} />
           <div style={{ fontSize: 17, fontWeight: 800, marginTop: "2.5mm" }}>¡Gracias por tu compra!</div>
-          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1mm" }}>
-            Somos Ibarra Insumos, fabricante y distribuidor con más de 40 años. Preparamos tu pedido con cuidado.
+          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1mm", whiteSpace: "pre-line" }}>
+            {d.msg.trim() || "Somos Ibarra Insumos, fabricante y distribuidor con más de 40 años. Preparamos tu pedido con cuidado."}
           </div>
-          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1.5mm", fontWeight: 600 }}>
+          {d.rate && <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1.5mm", fontWeight: 600 }}>
             ¿Te llegó todo bien? Nos ayudás mucho calificando la compra en Mercado Libre: Mis compras → tu compra → Opinar.
-          </div>
+          </div>}
           <div style={{ fontSize: 10.5, color: "#444", marginTop: "1.5mm" }}>Si algo no está bien, escribinos por la mensajería de la compra antes de reclamar: lo resolvemos rápido.</div>
         </div>
         {qr && (
@@ -225,6 +229,7 @@ function LabelSheet({ s, qr }: { s: Sheet; qr: string | null }) {
         )}
       </div>
       <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3.5mm", marginBottom: "2mm" }}>✂ Recortá la tarjeta y metela en la caja</div>
+      </>}
     </div>
   );
 }

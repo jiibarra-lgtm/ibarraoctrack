@@ -12,11 +12,11 @@ export function LabelsCard({ prefs }: { prefs: LabelPrefs }) {
   ].join(" · ");
   return (
     <div className="flex items-stretch overflow-hidden rounded-xl border border-border bg-surface">
-      <a href="/api/ml/etiquetas?auto=1" target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3.5 hover:bg-white/[.03]">
+      <a href="/imprimir/etiquetas" target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3.5 hover:bg-white/[.03]">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#5fe3a1]/12 text-[#5fe3a1]"><Printer className="size-5" /></span>
         <span className="min-w-0">
           <span className="block text-[15px] font-semibold">Etiquetas</span>
-          <span className="block text-sm text-fg-muted">Imprimí las etiquetas del día de una vez.</span>
+          <span className="block text-sm text-fg-muted">Una hoja por venta: qué va en el paquete arriba, la etiqueta y tu logo. Se puede dejar en automático.</span>
           <span className="mt-0.5 block truncate text-[11px] text-fg-subtle">{desc}</span>
         </span>
       </a>

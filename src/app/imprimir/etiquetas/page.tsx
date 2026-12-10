@@ -14,5 +14,6 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
   const { auto, vista } = await searchParams;
   // QR de la tarjeta: lleva a "Mis compras" de Mercado Libre, donde el comprador califica (no saca la venta de ML)
   const qr = !p.card || !p.cardQr ? null : await QRCode.toDataURL("https://myaccount.mercadolibre.com.ar/my_purchases/list", { margin: 0, width: 300 }).catch(() => null);
-  return <LabelPrinter auto={auto === "1" && vista !== "1"} preview={vista === "1"} qr={qr} design={{ content: p.content, card: p.card, rate: p.cardRate, msg: p.cardMsg }} />;
+  return <LabelPrinter auto={auto === "1" && vista !== "1"} preview={vista === "1"} qr={qr} design={{ content: p.content, card: p.card, rate: p.cardRate, msg: p.cardMsg, cardMode: p.cardMode, cardTitle: p.cardTitle, showSku: p.showSku, showBuyer: p.showBuyer,
+    bigText: p.bigText, banner: p.banner, logo: p.logo, paper: p.paper, sortBy: p.sortBy, every: p.every, hoursFrom: p.hoursFrom, hoursTo: p.hoursTo }} />;
 }

@@ -49,8 +49,14 @@ async function renderLabel(pdfjs: PdfJs, p: Pending, preview: boolean): Promise<
   return crop(c);
 }
 
-type Design = { content: boolean; card: boolean; rate: boolean; msg: string };
-const DEF_DESIGN: Design = { content: true, card: true, rate: true, msg: "" };
+export type Design = {
+  content: boolean; card: boolean; rate: boolean; msg: string; cardMode: "misma" | "aparte"; cardTitle: string; showSku: boolean; showBuyer: boolean;
+  bigText: boolean; banner: string; logo: boolean; paper: "a4" | "carta"; sortBy: "limite" | "producto"; every: number; hoursFrom: number; hoursTo: number;
+};
+const DEF_DESIGN: Design = { content: true, card: true, rate: true, msg: "", cardMode: "misma", cardTitle: "¡Gracias por tu compra!", showSku: true, showBuyer: true,
+  bigText: false, banner: "", logo: true, paper: "a4", sortBy: "limite", every: 1, hoursFrom: 0, hoursTo: 24 };
+const PAPER = { a4: { size: "A4", w: 194, h: 281 }, carta: { size: "letter", w: 200, h: 263 } } as const;
+const arHour = () => new Date(Date.now() - 3 * 3600e3).getUTCHours();
 
 export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DESIGN }: { auto: boolean; preview?: boolean; qr?: string | null; design?: Design }) {
   const [pdfjs, setPdfjs] = React.useState<PdfJs | null>(null);
@@ -73,6 +79,7 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
 
   const check = React.useCallback(async () => {
     if (!pdfjs || busy.current || pendingIds.current.length) return;
+    if (auto && !(arHour() >= design.hoursFrom && arHour() < design.hoursTo)) { setStatus(`Fuera de horario: imprime sola de ${design.hoursFrom} a ${design.hoursTo} hs`); return; }
     busy.current = true;
     setError(null);
     try {
@@ -81,7 +88,8 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
       const j = (await r.json()) as { labels?: Pending[]; error?: string };
       if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
       setLast(new Date());
-      const list = j.labels ?? [];
+      const list = (j.labels ?? []).slice();
+      if (design.sortBy === "producto") list.sort((a, b) => (a.items[0]?.title ?? "").localeCompare(b.items[0]?.title ?? ""));
       if (!list.length) { setStatus(auto ? "Esperando ventas nuevas…" : "No hay etiquetas para imprimir."); return; }
       setStatus(`Armando ${list.length} hoja${list.length === 1 ? "" : "s"}…`);
       const out: Sheet[] = [];
@@ -100,7 +108,7 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
       setError((e as Error).message);
       setStatus("Error al revisar");
     } finally { busy.current = false; }
-  }, [pdfjs, auto, preview]);
+  }, [pdfjs, auto, preview, design.hoursFrom, design.hoursTo, design.sortBy]);
 
   React.useEffect(() => {
     const after = () => { void confirm(); };
@@ -111,9 +119,9 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
   React.useEffect(() => {
     if (!pdfjs) return;
     const first = setTimeout(() => { void check(); }, 0);
-    const t = auto ? setInterval(() => { void check(); }, EVERY) : undefined;
+    const t = auto ? setInterval(() => { void check(); }, design.every * EVERY) : undefined;
     return () => { clearTimeout(first); if (t) clearInterval(t); };
-  }, [pdfjs, auto, check]);
+  }, [pdfjs, auto, check, design.every]);
 
   // la pantalla no se apaga mientras espera ventas
   React.useEffect(() => {
@@ -131,9 +139,9 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
         setPdfjs(lib);
       }} />
       <style>{`
-        @page { size: A4; margin: 8mm; }
+        @page { size: ${PAPER[design.paper].size}; margin: 8mm; }
         .lbl-screen { font: 15px system-ui, sans-serif; color: #111; background: #f4f4f5; min-height: 100vh; padding: 20px; }
-        .lbl-sheet { width: 194mm; height: 279mm; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 4px #0002; display: flex; flex-direction: column; overflow: hidden; color: #000; font-family: system-ui, Arial, sans-serif; }
+        .lbl-sheet { width: ${PAPER[design.paper].w}mm; height: ${PAPER[design.paper].h - 2}mm; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 4px #0002; display: flex; flex-direction: column; overflow: hidden; color: #000; font-family: system-ui, Arial, sans-serif; }
         @media print {
           body * { visibility: hidden; }
           .lbl-print, .lbl-print * { visibility: visible; }
@@ -145,11 +153,11 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
         }
       `}</style>
       <div className="lbl-screen">
-        <div className="lbl-noprint" style={{ maxWidth: "194mm", margin: "0 auto 16px", background: "#fff", borderRadius: 12, padding: 16, boxShadow: "0 1px 4px #0002" }}>
+        <div className="lbl-noprint" style={{ maxWidth: `${PAPER[design.paper].w}mm`, margin: "0 auto 16px", background: "#fff", borderRadius: 12, padding: 16, boxShadow: "0 1px 4px #0002" }}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, justifyContent: "space-between" }}>
             <div>
               <div style={{ fontSize: 18, fontWeight: 700 }}>{auto ? "🖨️ Impresión automática de etiquetas" : "Etiquetas de Mercado Libre"}</div>
-              <div style={{ color: "#555", marginTop: 2 }}>{status}{last ? ` · revisado ${hhmm(last)}` : ""}{auto ? " · revisa cada 1 minuto" : ""}{printedToday ? ` · ${printedToday} impresas` : ""}</div>
+              <div style={{ color: "#555", marginTop: 2 }}>{status}{last ? ` · revisado ${hhmm(last)}` : ""}{auto ? ` · revisa cada ${design.every} min${design.hoursFrom > 0 || design.hoursTo < 24 ? ` de ${design.hoursFrom} a ${design.hoursTo} hs` : ""}` : ""}{printedToday ? ` · ${printedToday} impresas` : ""}</div>
               {error && <div style={{ color: "#b91c1c", marginTop: 4 }}>{error}</div>}
             </div>
             <div style={{ display: "flex", gap: 8 }}>
@@ -162,6 +170,11 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
         </div>
         <div className="lbl-print">
           {sheets.map((s) => <LabelSheet key={s.shipment} s={s} qr={qr} d={design} />)}
+          {design.card && design.cardMode === "aparte" && chunk(sheets, 6).map((group, k) => (
+            <div key={`cards${k}`} className="lbl-sheet" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "repeat(3, 1fr)", gap: "4mm", padding: "2mm" }}>
+              {group.map((s) => <ThanksCard key={s.shipment} qr={qr} d={design} compact />)}
+            </div>
+          ))}
         </div>
       </div>
     </>
@@ -170,33 +183,42 @@ export function LabelPrinter({ auto, preview = false, qr = null, design = DEF_DE
 
 const btn: React.CSSProperties = { background: "#111", color: "#fff", border: 0, borderRadius: 8, padding: "8px 14px", fontWeight: 600, cursor: "pointer", fontSize: 14 };
 
+const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
 function LabelSheet({ s, qr, d }: { s: Sheet; qr: string | null; d: Design }) {
   const units = s.items.reduce((a, i) => a + i.qty, 0);
+  const big = d.bigText;
+  const cardHere = d.card && d.cardMode === "misma";
   return (
     <div className="lbl-sheet">
+      {d.banner.trim() && <div style={{ background: "#000", color: "#fff", textAlign: "center", fontSize: 26, fontWeight: 900, letterSpacing: 3, padding: "2.5mm 0", textTransform: "uppercase" }}>{d.banner}</div>}
       {/* Qué va en el paquete: arriba de todo */}
-      {d.content && <div style={{ borderBottom: "3px solid #000", padding: "6mm 7mm 4mm" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 12, textTransform: "uppercase", letterSpacing: 1, fontWeight: 700 }}>
-          <span>Contenido del paquete · {units} unidad{units === 1 ? "" : "es"}</span>
-          <span>{s.logistic}{s.deadline ? ` · despachar ${dm(s.deadline)}` : ""}</span>
-        </div>
-        <div style={{ marginTop: "3mm", display: "flex", flexDirection: "column", gap: "2mm" }}>
-          {s.items.map((it, k) => (
-            <div key={k} style={{ display: "flex", gap: "4mm", alignItems: "baseline" }}>
-              <span style={{ fontSize: 30, fontWeight: 800, minWidth: "16mm", textAlign: "right", lineHeight: 1 }}>{it.qty}×</span>
-              <span style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.2 }}>
-                {it.title}
-                {(it.variation || it.sku) && <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "#333" }}>{[it.variation, it.sku && `SKU ${it.sku}`].filter(Boolean).join(" · ")}</span>}
-              </span>
+      {d.content && (
+        <div style={{ borderBottom: "3px solid #000", padding: "5mm 7mm 4mm" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 12, textTransform: "uppercase", letterSpacing: 1, fontWeight: 700 }}>
+            <span>Contenido del paquete · {units} unidad{units === 1 ? "" : "es"}</span>
+            <span>{s.logistic}{s.deadline ? ` · despachar ${dm(s.deadline)}` : ""}</span>
+          </div>
+          <div style={{ marginTop: "3mm", display: "flex", flexDirection: "column", gap: "2mm" }}>
+            {s.items.map((it, k) => (
+              <div key={k} style={{ display: "flex", gap: "4mm", alignItems: "baseline" }}>
+                <span style={{ fontSize: big ? 40 : 30, fontWeight: 800, minWidth: "16mm", textAlign: "right", lineHeight: 1 }}>{it.qty}×</span>
+                <span style={{ fontSize: big ? 26 : 19, fontWeight: 700, lineHeight: 1.2 }}>
+                  {it.title}
+                  {d.showSku && (it.variation || it.sku) && <span style={{ display: "block", fontSize: big ? 16 : 13, fontWeight: 500, color: "#333" }}>{[it.variation, it.sku && `SKU ${it.sku}`].filter(Boolean).join(" · ")}</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+          {d.showBuyer && (
+            <div style={{ marginTop: "3mm", fontSize: 12, color: "#333", display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <span>Venta {s.orders.join(", ")}</span>{s.buyer && <span>Comprador: {s.buyer}</span>}<span>Envío {s.shipment}</span>
             </div>
-          ))}
+          )}
         </div>
-        <div style={{ marginTop: "3mm", fontSize: 12, color: "#333", display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <span>Venta {s.orders.join(", ")}</span>{s.buyer && <span>Comprador: {s.buyer}</span>}<span>Envío {s.shipment}</span>
-        </div>
-      </div>}
+      )}
 
-      {/* Etiqueta de Mercado Libre, tal cual la da ML */}
+      {/* Etiqueta de Mercado Libre, tal cual la da ML, a tamaño real */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "4mm" }}>
         <div style={{ border: "1.5px dashed #888", padding: "2mm", maxHeight: "100%", display: "flex" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -205,31 +227,32 @@ function LabelSheet({ s, qr, d }: { s: Sheet; qr: string | null; d: Design }) {
       </div>
       <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3mm", marginBottom: "3mm" }}>✂ Recortá la etiqueta y pegala en el paquete</div>
 
-      {/* Tarjeta de agradecimiento para meter en la caja */}
-      {d.card && <>
-      <div style={{ margin: "0 auto 5mm", width: "150mm", border: "1.5px dashed #888", borderRadius: "3mm", padding: "4mm 5mm", display: "flex", gap: "5mm", alignItems: "center" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/remito-logo.jpg" alt="Ibarra Insumos" style={{ height: "11mm", width: "auto", display: "block" }} />
-          <div style={{ fontSize: 17, fontWeight: 800, marginTop: "2.5mm" }}>¡Gracias por tu compra!</div>
-          <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1mm", whiteSpace: "pre-line" }}>
-            {d.msg.trim() || "Somos Ibarra Insumos, fabricante y distribuidor con más de 40 años. Preparamos tu pedido con cuidado."}
-          </div>
-          {d.rate && <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1.5mm", fontWeight: 600 }}>
-            ¿Te llegó todo bien? Nos ayudás mucho calificando la compra en Mercado Libre: Mis compras → tu compra → Opinar.
-          </div>}
-          <div style={{ fontSize: 10.5, color: "#444", marginTop: "1.5mm" }}>Si algo no está bien, escribinos por la mensajería de la compra antes de reclamar: lo resolvemos rápido.</div>
+      {cardHere && <div style={{ margin: "0 auto 5mm", width: "150mm" }}><ThanksCard qr={qr} d={d} /></div>}
+    </div>
+  );
+}
+
+/** Tarjeta de agradecimiento para meter en la caja (en la misma hoja o 6 por hoja aparte). */
+function ThanksCard({ qr, d, compact = false }: { qr: string | null; d: Design; compact?: boolean }) {
+  return (
+    <div style={{ border: "1.5px dashed #888", borderRadius: "3mm", padding: compact ? "5mm" : "4mm 5mm", display: "flex", flexDirection: compact ? "column" : "row", gap: compact ? "3mm" : "5mm", alignItems: compact ? "stretch" : "center", height: compact ? "100%" : undefined, boxSizing: "border-box", color: "#000" }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {d.logo && <img src="/brand/remito-logo.jpg" alt="Ibarra Insumos" style={{ height: "11mm", width: "auto", display: "block" }} />}
+        <div style={{ fontSize: compact ? 18 : 17, fontWeight: 800, marginTop: d.logo ? "2.5mm" : 0 }}>{d.cardTitle}</div>
+        <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1mm", whiteSpace: "pre-line" }}>
+          {d.msg.trim() || "Somos Ibarra Insumos, fabricante y distribuidor con más de 40 años. Preparamos tu pedido con cuidado."}
         </div>
-        {qr && (
-          <div style={{ textAlign: "center", flexShrink: 0 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qr} alt="QR Mis compras" style={{ width: "26mm", height: "26mm", display: "block" }} />
-            <div style={{ fontSize: 9, marginTop: "1mm" }}>Escaneá para opinar</div>
-          </div>
-        )}
+        {d.rate && <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: "1.5mm", fontWeight: 600 }}>¿Te llegó todo bien? Nos ayudás mucho calificando la compra en Mercado Libre: Mis compras → tu compra → Opinar.</div>}
+        <div style={{ fontSize: 10.5, color: "#444", marginTop: "1.5mm" }}>Si algo no está bien, escribinos por la mensajería de la compra antes de reclamar: lo resolvemos rápido.</div>
       </div>
-      <div style={{ textAlign: "center", fontSize: 9, color: "#888", marginTop: "-3.5mm", marginBottom: "2mm" }}>✂ Recortá la tarjeta y metela en la caja</div>
-      </>}
+      {qr && (
+        <div style={{ textAlign: "center", flexShrink: 0, alignSelf: "center" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt="QR Mis compras" style={{ width: compact ? "24mm" : "26mm", height: compact ? "24mm" : "26mm", display: "block", margin: "0 auto" }} />
+          <div style={{ fontSize: 9, marginTop: "1mm" }}>Escaneá para opinar</div>
+        </div>
+      )}
     </div>
   );
 }

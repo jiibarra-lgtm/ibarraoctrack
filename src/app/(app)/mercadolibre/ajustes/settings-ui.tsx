@@ -68,20 +68,59 @@ export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEd
         <Row label="Formato">
           <Seg value={p.format} onChange={(v) => set("format", v)} options={[["pdf", "PDF (impresora común)"], ["zpl", "Zebra (térmica)"]]} />
         </Row>
-        <Row label="Hoja por venta" hint="Lo que sale en la hoja A4 de cada venta, además de la etiqueta de Mercado Libre.">
+        <Row label="Hoja" hint="Tamaño del papel y orden en que salen.">
           <div className="space-y-2">
-            <Check checked={p.content} onChange={(v) => set("content", v)} label="Contenido del paquete arriba" hint="Qué va adentro, cantidades, variante y SKU, en grande" />
-            <Check checked={p.card} onChange={(v) => set("card", v)} label="Tarjeta de agradecimiento" hint="Para recortar y meter en la caja" />
-            {p.card && (
+            <Seg value={p.paper} onChange={(v) => set("paper", v)} options={[["a4", "A4"], ["carta", "Carta"]]} />
+            <Seg value={p.sortBy} onChange={(v) => set("sortBy", v)} options={[["limite", "Primero lo que vence antes"], ["producto", "Agrupadas por producto"]]} />
+          </div>
+        </Row>
+        <Row label="Contenido del paquete" hint="Arriba de todo, para armar el pedido sin equivocarte.">
+          <div className="space-y-2">
+            <Check checked={p.content} onChange={(v) => set("content", v)} label="Mostrar qué va en el paquete" />
+            {p.content && (
               <div className="ml-6 space-y-2 border-l border-border pl-3">
-                <Check checked={p.cardRate} onChange={(v) => set("cardRate", v)} label="Pedir que califiquen la compra" />
-                <Check checked={p.cardQr} onChange={(v) => set("cardQr", v)} label="QR para calificar" hint="Lleva a Mis compras de Mercado Libre" />
-                <label className="block text-xs text-fg-muted">Mensaje propio (opcional, si lo dejás vacío va el de siempre)
-                  <textarea value={p.cardMsg} maxLength={280} onChange={(e) => set("cardMsg", e.target.value)} rows={3} placeholder="Ej.: ¡Gracias por elegirnos! Cualquier consulta escribinos por la mensajería de la compra."
-                    className="mt-1 block w-full rounded-lg border border-card-border bg-field px-3 py-2 text-sm text-fg" />
-                </label>
+                <Check checked={p.bigText} onChange={(v) => set("bigText", v)} label="Letra extra grande" hint="Para leerlo de lejos en el depósito" />
+                <Check checked={p.showSku} onChange={(v) => set("showSku", v)} label="Variante y SKU" />
+                <Check checked={p.showBuyer} onChange={(v) => set("showBuyer", v)} label="Comprador y número de venta" />
               </div>
             )}
+            <label className="block text-xs text-fg-muted">Aviso grande en todas las hojas (opcional)
+              <input value={p.banner} maxLength={40} onChange={(e) => set("banner", e.target.value)} placeholder="Ej.: FRÁGIL · NO APILAR · ESTE LADO ARRIBA" className="mt-1 block w-full rounded-lg border border-card-border bg-field px-3 py-2 text-sm text-fg" />
+            </label>
+          </div>
+        </Row>
+        <Row label="Tarjeta de agradecimiento" hint="Para recortar y meter en la caja.">
+          <div className="space-y-2">
+            <Check checked={p.card} onChange={(v) => set("card", v)} label="Imprimir tarjeta" />
+            {p.card && (
+              <div className="ml-6 space-y-2 border-l border-border pl-3">
+                <Seg value={p.cardMode} onChange={(v) => set("cardMode", v)} options={[["misma", "En la misma hoja"], ["aparte", "En hoja aparte (6 por hoja)"]]} />
+                <Check checked={p.logo} onChange={(v) => set("logo", v)} label="Con el logo de Ibarra" />
+                <Check checked={p.cardRate} onChange={(v) => set("cardRate", v)} label="Pedir que califiquen la compra" />
+                <Check checked={p.cardQr} onChange={(v) => set("cardQr", v)} label="QR para calificar" hint="Lleva a Mis compras de Mercado Libre" />
+                <label className="block text-xs text-fg-muted">Título
+                  <input value={p.cardTitle} maxLength={60} onChange={(e) => set("cardTitle", e.target.value)} className="mt-1 block w-full rounded-lg border border-card-border bg-field px-3 py-2 text-sm text-fg" />
+                </label>
+                <label className="block text-xs text-fg-muted">Mensaje (si lo dejás vacío va el de siempre)
+                  <textarea value={p.cardMsg} maxLength={280} onChange={(e) => set("cardMsg", e.target.value)} rows={3} placeholder="Ej.: ¡Gracias por elegirnos! Cualquier consulta escribinos por la mensajería de la compra." className="mt-1 block w-full rounded-lg border border-card-border bg-field px-3 py-2 text-sm text-fg" />
+                </label>
+                <p className="text-[11px] text-fg-subtle">No pongas teléfono, WhatsApp ni web para comprar por fuera: Mercado Libre lo prohíbe.</p>
+              </div>
+            )}
+          </div>
+        </Row>
+        <Row label="Impresión automática" hint="La pestaña “Etiquetas ML” que queda abierta en la PC.">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-fg-muted">Revisar cada</span>
+            <select value={p.every} onChange={(e) => set("every", Number(e.target.value))} className="h-9 rounded-lg border border-card-border bg-field px-2">{[1, 2, 5, 10].map((n) => <option key={n} value={n}>{n} min</option>)}</select>
+            <span className="text-fg-muted">de</span>
+            <select value={p.hoursFrom} onChange={(e) => set("hoursFrom", Number(e.target.value))} className="h-9 rounded-lg border border-card-border bg-field px-2">{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h} hs</option>)}</select>
+            <span className="text-fg-muted">a</span>
+            <select value={p.hoursTo} onChange={(e) => set("hoursTo", Number(e.target.value))} className="h-9 rounded-lg border border-card-border bg-field px-2">{Array.from({ length: 24 }, (_, h) => h + 1).map((h) => <option key={h} value={h}>{h} hs</option>)}</select>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-3 text-xs">
+            <a href="/imprimir/etiquetas?vista=1" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Ver cómo queda la hoja</a>
+            <a href="/imprimir/etiquetas?auto=1" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Abrir impresión automática</a>
           </div>
         </Row>
         {canEdit && <div className="pt-3"><Button onClick={go} loading={busy}>Guardar</Button></div>}

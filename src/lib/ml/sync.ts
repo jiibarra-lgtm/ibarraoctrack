@@ -25,6 +25,7 @@ export type Settings = {
   auto_answers: boolean; vacation: boolean; vacation_items: string[]; repricing: boolean; hours_from: number; hours_to: number;
   work_days: number[]; off_hours_answer: string | null; desc_template: string | null;
 };
+type ApiPromo = { id: string; type: string; name?: string; status: string; price?: number; original_price?: number; finish_date?: string; seller_percentage?: number; meli_percentage?: number };
 type ItemRow = { item_id: string; title: string; price: number | null; available: number | null; sold: number | null; status: string | null; health: number | null; metrics_at: string | null;
   cost_unit: number | null; price_to_win: number | null; fee_unit: number | null; sub_status: string[] | null };
 
@@ -92,10 +93,24 @@ export async function syncListings(ml: Ml, store: Store, opts: { force?: boolean
   if (heavy) {
     await pool(items, 4, async (it) => {
       const x: Record<string, unknown> = { metrics_at: new Date().toISOString() };
+      // precio que paga hoy el comprador (con promo) y promociones de la publicación
+      const [sp, promos] = await Promise.all([
+        ml.get<{ amount?: number; regular_amount?: number | null; metadata?: { promotion_id?: string; promotion_type?: string } }>(`/items/${it.id}/sale_price?context=channel_marketplace`),
+        ml.get<ApiPromo[]>(`/seller-promotions/items/${it.id}?app_version=v2`),
+      ]);
+      const salePrice = sp.ok && sp.data?.amount ? Number(sp.data.amount) : Number(it.price);
+      const regular = sp.ok && sp.data?.regular_amount ? Number(sp.data.regular_amount) : null;
+      const plist = promos.ok && Array.isArray(promos.data) ? promos.data : [];
+      const active = plist.find((p) => p.status === "started" && (!sp.data?.metadata?.promotion_id || p.id === sp.data.metadata.promotion_id)) ?? plist.find((p) => p.status === "started") ?? null;
+      x.sale_price = salePrice;
+      x.regular_price = regular && regular > salePrice ? regular : null;
+      x.promo = active ? { type: active.type, name: active.name ?? null, status: active.status, finish: active.finish_date ?? null,
+        seller_pct: active.seller_percentage ?? null, meli_pct: active.meli_percentage ?? null, price: active.price ?? null, original: active.original_price ?? null } : null;
+      x.promos_available = plist.filter((p) => p.status === "candidate").length;
       const [visits, perf, fee, ship, ptw] = await Promise.all([
         ml.get<{ total_visits: number; results: { date: string; total: number }[] }[]>(`/items/visits/time_window?ids=${it.id}&last=30&unit=day`),
         ml.get<ApiPerformance>(`/item/${it.id}/performance`),
-        ml.get<{ sale_fee_amount: number }>(`/sites/MLA/listing_prices?price=${it.price}&category_id=${it.category_id}&listing_type_id=${it.listing_type_id}`),
+        ml.get<{ sale_fee_amount: number; sale_fee_details?: { percentage_fee?: number; fixed_fee?: number } }>(`/sites/MLA/listing_prices?price=${salePrice}&category_id=${it.category_id}&listing_type_id=${it.listing_type_id}`),
         it.shipping?.free_shipping ? ml.get<{ coverage?: { all_country?: { list_cost?: number } } }>(`/users/${ml.userId}/shipping_options/free?item_id=${it.id}`) : Promise.resolve(null),
         ml.get<{ price_to_win: number | null; status: string }>(`/items/${it.id}/price_to_win?siteId=MLA&version=v2`),
       ]);
@@ -110,7 +125,11 @@ export async function syncListings(ml: Ml, store: Store, opts: { force?: boolean
         x.warnings = (perf.data.buckets ?? []).flatMap((b) => (b.variables ?? []).filter((v) => v.status !== "COMPLETED")
           .map((v) => ({ title: v.title, score: v.score, link: v.rules?.find((r) => r.wordings?.link)?.wordings?.link ?? null }))).slice(0, 8);
       }
-      if (fee.ok) x.fee_unit = fee.data.sale_fee_amount;
+      if (fee.ok) {
+        x.fee_unit = fee.data.sale_fee_amount;
+        x.fee_pct = fee.data.sale_fee_details?.percentage_fee ?? null;
+        x.fee_fixed = fee.data.sale_fee_details?.fixed_fee ?? null;
+      }
       if (ship?.ok) x.ship_cost = ship.data.coverage?.all_country?.list_cost ?? null;
       if (ptw.ok) { x.price_to_win = ptw.data.price_to_win; x.competition = ptw.data.status; }
       extra.set(it.id, x);

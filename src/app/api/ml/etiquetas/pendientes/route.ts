@@ -45,7 +45,7 @@ export async function GET() {
     const os = byShip.get(id)!;
     out.push({
       shipment: id, orders: os.map((o) => o.id), buyer: os[0].buyer?.nickname ?? null, reprint: !fresh,
-      logistic: sh.logistic_type === "self_service" ? "Flex" : sh.logistic_type === "cross_docking" ? "Colecta" : sh.logistic_type === "drop_off" ? "Despacho en correo" : sh.logistic_type ?? "",
+      logistic: ({ self_service: "Flex", cross_docking: "Colecta", xd_drop_off: "Despacho en agencia", drop_off: "Despacho en correo" } as Record<string, string>)[sh.logistic_type ?? ""] ?? sh.logistic_type ?? "",
       deadline: sh.lead_time?.estimated_handling_limit?.date ?? null,
       items: os.flatMap((o) => (o.order_items as unknown as Item[]).map((it) => ({
         title: it.item.title, qty: it.quantity, sku: it.item.seller_sku ?? null,

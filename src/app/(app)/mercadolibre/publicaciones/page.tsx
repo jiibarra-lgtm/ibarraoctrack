@@ -167,7 +167,7 @@ function ItemCard({ i, c, edit }: { i: ItemRow; c: Calc; edit: boolean }) {
         <div className="grid grid-cols-4 gap-2 text-center">
           <Metric label="Stock" value={i.variations ? "var." : int(i.available)} tone={(i.available ?? 0) === 0 ? "danger" : lowStock ? "warn" : undefined}
             sub={c.dos === null ? (c.sold ? "" : "sin ventas") : c.dos > 90 ? "+3 meses" : `${c.dos} días`} />
-          <Metric label="Vendidas 30d" value={int(c.sold)} icon={<ShoppingCart className="size-3" />} sub={c.sold ? $(c.total30) : ""} />
+          <Metric label="Vendidas 30d" value={int(c.sold)} icon={<ShoppingCart className="size-3" />} sub={c.sold ? `${$(c.total30)} cobrado` : ""} />
           <Metric label="Visitas 30d" value={int(i.visits_30d)} icon={<Eye className="size-3" />} sub={c.conv !== null ? `${pct(c.conv, 1)} compra` : ""} />
           <div><p className="text-[11px] text-fg-subtle">Calidad</p><div className="mt-1"><HealthBadge value={c.health} /></div></div>
         </div>
@@ -179,7 +179,7 @@ function ItemCard({ i, c, edit }: { i: ItemRow; c: Calc; edit: boolean }) {
         </div>
         {edit && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-fg-subtle">Precio y stock</span><ItemQuickEdit id={i.item_id} price={i.price} stock={i.available} status={i.status} canEdit={edit} />
+            <span className="text-fg-subtle">Precio de lista y stock</span><ItemQuickEdit id={i.item_id} price={i.price} stock={i.available} status={i.status} canEdit={edit} />
             <span className="text-fg-subtle">Costo</span><CostInput id={i.item_id} cost={i.cost_unit} canEdit={edit} />
           </div>
         )}

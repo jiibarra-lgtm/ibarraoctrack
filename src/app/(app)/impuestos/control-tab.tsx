@@ -22,11 +22,11 @@ export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: str
     sb.from("arca_iva_control").select("*").eq("org_id", org).order("periodo", { ascending: false }),
     sb.from("arca_iva_no_computado").select("*").eq("org_id", org).order("iva", { ascending: false }).limit(500),
     sb.from("arca_percepciones_mensual").select("*").eq("org_id", org).gte("periodo", "202601").order("periodo", { ascending: false }),
-    sb.from("arca_factura_tributos").select("arca_voucher_id, issue_date, voucher_type, point_of_sale, number, cuit, name, otros_tributos, perc_iva, perc_ganancias, sin_identificar")
+    sb.from("arca_factura_tributos").select("arca_voucher_id, issue_date, voucher_type, point_of_sale, number, cuit, name, otros_tributos, perc_iva, perc_ganancias, sin_identificar, libro_iibb, libro_internos, libro_perc_iva, libro_otros")
       .eq("org_id", org).gte("issue_date", "2026-01-01").order("issue_date", { ascending: false }).limit(400),
   ]);
   const percMes = (mData ?? []) as { periodo: string; perc_iva_facturas: string; perc_iva_bancos: string; perc_ganancias: string; otros_sin_identificar: string; facturas_sin_identificar: number; perc_iva_declaradas: string | null }[];
-  const factTrib = (tData ?? []) as { arca_voucher_id: string; issue_date: string; voucher_type: number; point_of_sale: number; number: number; cuit: string; name: string; otros_tributos: string; perc_iva: string; perc_ganancias: string; sin_identificar: string }[];
+  const factTrib = (tData ?? []) as { arca_voucher_id: string; issue_date: string; voucher_type: number; point_of_sale: number; number: number; cuit: string; name: string; otros_tributos: string; perc_iva: string; perc_ganancias: string; sin_identificar: string; libro_iibb: string | null; libro_internos: string | null; libro_perc_iva: string | null; libro_otros: string | null }[];
   const percIvaTot = percMes.reduce((a, m) => a + N(m.perc_iva_facturas) + N(m.perc_iva_bancos), 0);
   const percIvaDecl = percMes.reduce((a, m) => a + N(m.perc_iva_declaradas), 0);
   const p = new Map(((pData ?? []) as Portal[]).map((x) => [x.source, x]));
@@ -90,7 +90,7 @@ export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: str
       {percMes.length > 0 && (
         <Card>
           <CardHeader title="Percepciones que te hicieron"
-            description={`IVA y Ganancias según ARCA (Mis Retenciones), en facturas y en bancos o tarjetas. En el año: ${formatMoney(percIvaTot)} de percepciones de IVA y ${formatMoney(percIvaDecl)} descontadas en las DDJJ. Lo "sin identificar" son otros tributos de las facturas que ARCA no detalla (casi siempre Ingresos Brutos).`} />
+            description={`IVA y Ganancias según ARCA (Mis Retenciones), en facturas y en bancos o tarjetas. En el año: ${formatMoney(percIvaTot)} de percepciones de IVA y ${formatMoney(percIvaDecl)} descontadas en las DDJJ. Lo "sin identificar" son otros tributos de las facturas que ARCA no detalla; en el detalle por factura se ve cómo los cargó el contador en el Libro IVA (IIBB, impuestos internos, otros). El contador sólo descuenta en la DDJJ de IVA las percepciones del régimen 602; las del régimen 493 y las de bancos quedan sin usar.`} />
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-fg-muted"><tr><th className="px-4 py-2">Período</th><th className="px-2 py-2 text-right">IVA en facturas</th><th className="px-2 py-2 text-right">IVA bancos/tarjeta</th><th className="px-2 py-2 text-right">Descontado en DDJJ</th><th className="px-2 py-2 text-right">Ganancias</th><th className="px-4 py-2 text-right">Otros sin identificar</th></tr></thead>
@@ -111,11 +111,13 @@ export async function ControlArcaTab({ sb, org }: { sb: SupabaseClient; org: str
             <summary className="cursor-pointer font-medium">Ver factura por factura ({factTrib.length})</summary>
             <div className="mt-2 max-h-96 overflow-auto">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs text-fg-muted"><tr><th className="py-1">Fecha</th><th className="px-2 py-1">Proveedor</th><th className="px-2 py-1">Comprobante</th><th className="px-2 py-1 text-right">Otros tributos</th><th className="px-2 py-1 text-right">Perc. IVA</th><th className="px-2 py-1 text-right">Perc. Ganancias</th><th className="py-1 text-right">Sin identificar</th></tr></thead>
+                <thead className="text-left text-xs text-fg-muted"><tr><th className="py-1">Fecha</th><th className="px-2 py-1">Proveedor</th><th className="px-2 py-1">Comprobante</th><th className="px-2 py-1 text-right">Otros tributos</th><th className="px-2 py-1 text-right">Perc. IVA</th><th className="px-2 py-1 text-right">Perc. Ganancias</th><th className="px-2 py-1 text-right">IIBB (libro)</th><th className="px-2 py-1 text-right">Internos (libro)</th><th className="py-1 text-right">Otros (libro)</th></tr></thead>
                 <tbody className="divide-y divide-card-border">
                   {factTrib.map((r) => (
                     <tr key={r.arca_voucher_id}><td className="py-1">{formatDate(r.issue_date)}</td><td className="px-2 py-1">{r.name}</td><td className="px-2 py-1">{TYPE[r.voucher_type] ?? `Tipo ${r.voucher_type}`} {nro(r.point_of_sale, r.number)}</td>
-                      <td className="px-2 py-1 text-right">{formatMoney(N(r.otros_tributos))}</td><td className="px-2 py-1 text-right">{N(r.perc_iva) ? formatMoney(N(r.perc_iva)) : "—"}</td><td className="px-2 py-1 text-right">{N(r.perc_ganancias) ? formatMoney(N(r.perc_ganancias)) : "—"}</td><td className="py-1 text-right">{N(r.sin_identificar) ? formatMoney(N(r.sin_identificar)) : "—"}</td></tr>
+                      <td className="px-2 py-1 text-right">{formatMoney(N(r.otros_tributos))}</td><td className="px-2 py-1 text-right">{N(r.perc_iva) ? formatMoney(N(r.perc_iva)) : "—"}</td><td className="px-2 py-1 text-right">{N(r.perc_ganancias) ? formatMoney(N(r.perc_ganancias)) : "—"}</td>
+                      <td className="px-2 py-1 text-right">{N(r.libro_iibb) ? formatMoney(N(r.libro_iibb)) : "—"}</td><td className="px-2 py-1 text-right">{N(r.libro_internos) ? formatMoney(N(r.libro_internos)) : "—"}</td>
+                      <td className="py-1 text-right">{r.libro_iibb == null && r.libro_otros == null ? <span className="text-xs text-warn">no está en el libro</span> : N(r.libro_otros) ? formatMoney(N(r.libro_otros)) : "—"}</td></tr>
                   ))}
                 </tbody>
               </table>

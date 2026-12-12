@@ -32,7 +32,7 @@ export const DEFAULT_MSG: MsgPrefs = {
   fixText: "¡Hola! La factura de {producto} me llegó {letra}. Necesito Factura A a IBARRA JUAN ERNESTO, CUIT 20-04424052-2 (Responsable Inscripto). ¿La podés anular y rehacer? ¡Gracias!",
   since: null,
   saleMsg: false,
-  saleText: "¡Hola {nombre}! Gracias por tu compra de {producto}. Ya estamos preparando tu pedido. Cualquier consulta escribinos por acá. ¡Saludos! Ibarra Insumos",
+  saleText: "¡Hola {nombre}! Gracias por tu compra de {producto}. Ya la estamos preparando. Cuando te llegue, ¿nos dejás tu calificación? Son 10 segundos y a nosotros, una empresa familiar con más de 40 años, nos ayuda un montón ⭐ Cualquier cosa escribinos por acá. ¡Gracias! Ibarra Insumos",
   offHours: false,
   offHoursText: "¡Hola! Gracias por escribirnos. Ahora estamos fuera de horario: te respondemos apenas volvamos. ¡Saludos! Ibarra Insumos",
 };

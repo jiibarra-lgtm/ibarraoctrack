@@ -1,4 +1,5 @@
 "use server";
+import { msgPrefs, type MsgPrefs } from "@/lib/ml/messages";
 import { revalidatePath } from "next/cache";
 import { requireOrg, canWrite } from "@/lib/session";
 import { sessionProRpc, sessionRpc } from "@/lib/ml-rpc";
@@ -449,6 +450,22 @@ export async function mlMarkEventsSeen(): Promise<R> {
     const { s } = await ctx();
     await s.supabase.from("ml_events").update({ seen: true }).eq("org_id", s.org.org_id).eq("seen", false);
     refresh();
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+
+/** Mensajes automáticos (pedido de factura A en compras, mensajes en ventas). Al activarlos arrancan desde ahora: no se escribe por compras o ventas viejas. */
+export async function mlSaveMsgPrefs(p: MsgPrefs): Promise<R> {
+  try {
+    const { s } = await ctx();
+    const { data } = await s.supabase.from("ml_settings").select("msg_prefs").eq("org_id", s.org.org_id).maybeSingle();
+    const prev = msgPrefs(data?.msg_prefs);
+    const next = msgPrefs(p);
+    const turnedOn = (next.buyInvoice && !prev.buyInvoice) || (next.saleMsg && !prev.saleMsg) || !prev.since;
+    next.since = turnedOn ? new Date().toISOString() : prev.since;
+    const { error } = await s.supabase.from("ml_settings").upsert({ org_id: s.org.org_id, msg_prefs: next, updated_at: new Date().toISOString() });
+    if (error) return { ok: false, error: error.message };
+    refresh("/mercadolibre/automatizaciones", "/mercadolibre/compras");
     return { ok: true };
   } catch (e) { return fail(e); }
 }

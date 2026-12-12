@@ -4,6 +4,8 @@ import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui/primitiv
 import { mlPage } from "@/lib/ml/page";
 import { BlockBuyerButton, GoalsForm, HoursForm, SettingToggle, TemplateForm, VacationButton } from "../pro-ui";
 import { NotConnected, ago } from "../pro-shared";
+import { msgPrefs } from "@/lib/ml/messages";
+import { MsgSettings } from "./msg-settings";
 
 export const metadata: Metadata = { title: "Mercado Libre · Automatizaciones" };
 export const dynamic = "force-dynamic";
@@ -28,11 +30,15 @@ Ibarra Insumos`;
 export default async function MlAutomations() {
   const { sb, org, ml, edit } = await mlPage();
   if (!ml) return (<><PageHeader title="Automatizaciones" /><NotConnected /></>);
-  const [settingsQ, blockedQ, rulesQ] = await Promise.all([
+  const [settingsQ, blockedQ, rulesQ, logQ] = await Promise.all([
     sb.from("ml_settings").select("*").eq("org_id", org).maybeSingle(),
     sb.from("ml_blocked_buyers").select("*").eq("org_id", org).order("created_at", { ascending: false }),
     sb.from("ml_auto_answers").select("id, active").eq("org_id", org),
+    sb.from("ml_msg_log").select("kind, ref, state, title, counterpart, sent, last_sent_at, invoice, last_error, updated_at").eq("org_id", org).order("updated_at", { ascending: false }).limit(30),
   ]);
+  const log = (logQ.data ?? []) as { kind: string; ref: string; state: string; title: string | null; counterpart: string | null; sent: number; last_sent_at: string | null; invoice: { letter?: string | null; source?: string } | null; last_error: string | null; updated_at: string }[];
+  const STATE: Record<string, string> = { pedida: "Factura pedida", recordada: "Recordatorio enviado", recibida: "Factura recibida ✔", no_es_a: "Llegó B/C (no se pudo avisar)", no_es_a_avisada: "Llegó B/C: se le pidió rehacerla", error: "No se pudo enviar", cerrada: "Cerrada (30 días)", enviado: "Enviado", pendiente: "Pendiente" };
+  const KIND: Record<string, string> = { compra_factura: "Compra", venta_mensaje: "Venta", venta_fuera_horario: "Fuera de horario" };
   const s = settingsQ.data;
   if (!s) return (
     <><PageHeader title="Automatizaciones" />
@@ -86,6 +92,30 @@ export default async function MlAutomations() {
                 <li key={b.user_id} className="flex items-center justify-between px-5 py-2">
                   <span>{b.nickname ?? b.user_id} <span className="text-xs text-fg-subtle">· {ago(b.created_at)}{b.reason ? ` · ${b.reason}` : ""}</span></span>
                   {edit && <BlockBuyerButton userId={b.user_id} blocked />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <Card id="mensajes">
+          <CardHeader title="Mensajes automáticos" description="Factura A en tus compras y mensajes a tus compradores." />
+          <CardBody><MsgSettings initial={msgPrefs((s as { msg_prefs?: unknown }).msg_prefs)} canEdit={edit} /></CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Últimos mensajes automáticos" description="Qué mandó la app y cómo quedó cada compra o venta." />
+          {log.length === 0 ? <CardBody className="text-sm text-fg-muted">Todavía no se mandó nada. Arranca con la próxima compra o venta después de activarlo.</CardBody> : (
+            <ul className="divide-y divide-border text-sm">
+              {log.map((l) => (
+                <li key={`${l.kind}${l.ref}`} className="px-5 py-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0"><span className="text-xs text-fg-subtle">{KIND[l.kind] ?? l.kind} · {l.counterpart ?? l.ref}</span><span className="block truncate">{l.title ?? `Pack ${l.ref}`}</span></span>
+                    <span className={`shrink-0 text-xs font-semibold ${l.state === "recibida" || l.state === "enviado" ? "text-accent" : l.state.startsWith("error") || l.state.startsWith("no_es_a") ? "text-danger" : "text-fg-muted"}`}>{STATE[l.state] ?? l.state}</span>
+                  </div>
+                  <p className="text-xs text-fg-subtle">{l.sent} mensaje{l.sent === 1 ? "" : "s"}{l.last_sent_at ? ` · último ${ago(l.last_sent_at)}` : ""}{l.invoice ? ` · factura ${l.invoice.letter ?? ""} (${l.invoice.source === "mensaje" ? "por mensaje" : "en ML"})` : ""}{l.last_error ? ` · ${l.last_error}` : ""}</p>
+                  {l.invoice && l.kind === "compra_factura" && <a href={`/api/ml/compras/factura?pack=${l.ref}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand hover:underline">Ver factura</a>}
                 </li>
               ))}
             </ul>

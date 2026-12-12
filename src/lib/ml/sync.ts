@@ -1,4 +1,5 @@
 import "server-only";
+import { msgPrefs, runPurchaseInvoices, runSaleMessages } from "./messages";
 import type { MlRpc } from "@/lib/ml-api";
 import { pool, type ApiItem, type ApiOrder, type ApiPerformance, type Ml } from "@/lib/ml/client";
 import { abWinner, inBusinessHours, matchAnswer, personalize, repriceTarget, type AbResults, type AutoAnswer, type PriceRule } from "@/lib/ml/logic";
@@ -418,6 +419,11 @@ export async function runMlPro(ml: Ml, store: Store) {
   await step("competencia", () => syncCompetitors(ml, store));
   await step("repricing", () => runRepricing(ml, store, settings));
   await step("ab", () => runAbTests(ml, store));
+  // mensajes automáticos: pedido de factura A en compras, mensaje al vender y fuera de horario
+  const st = (await rows<Settings & { msg_prefs?: unknown }>(store, "ml_settings").catch(() => []))[0] ?? null;
+  const mp = msgPrefs(st?.msg_prefs);
+  await step("factura_compras", () => runPurchaseInvoices(ml, store, mp));
+  await step("mensajes_ventas", async () => runSaleMessages(ml, store, mp, (await recentSales(ml, 2)) as never, st ? { hours_from: st.hours_from, hours_to: st.hours_to, work_days: st.work_days } : null));
   // de las compras se guarda el detalle sólo de las últimas 100
   await step("compras", () => store("trim_purchases", { keep: 100 }));
   console.log("[ml] tareas", JSON.stringify(out).slice(0, 1500));

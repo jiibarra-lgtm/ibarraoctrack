@@ -114,7 +114,7 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
     setReading(false);
     if (!r.ok) { toast.error(r.error); return; }
     if (!r.items.length) { toast.error("No encontré productos en el texto"); return; }
-    setRows((cur) => [...cur.filter((x) => x.description.trim()), ...r.items.map((i) => ({ key: uid(), description: i.description, quantity: i.quantity, detail: i.detail, price: "" }))]);
+    setRows((cur) => [...cur.filter((x) => x.description.trim()), ...r.items.map((i) => ({ key: uid(), description: i.description, quantity: i.quantity.replace(".", ","), detail: i.detail, price: "" }))]);
     if (r.place && !rec.name.trim()) {
       const hit = matchPlace(r.place, places.map((p) => p.name));
       const p = hit ? places.find((x) => x.name === hit) : null;

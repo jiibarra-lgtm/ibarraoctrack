@@ -56,7 +56,46 @@ function split(line: string): string[] {
 /** Encabezados de factura, remito o planilla: no son productos. */
 const HEADER = /^(descripci[oó]n|detalle|producto|art[ií]culo|cantidad|cant\.?|c[oó]digo|precio|p\.?\s*unit|importe|subtotal|total|bonif|iva|u\.?\s*medida)\b/i;
 
+/**
+ * Factura, remito o presupuesto con tabla (Código · Descripción · Cantidad · Precio · Importe):
+ * devuelve sólo producto y cantidad de cada renglón. Ignora código, precios, totales, CUIT, bancos y demás.
+ * null si el texto no es una tabla de factura.
+ */
+const AR = String.raw`-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:,\d+)?`;
+export function parseInvoice(text: string): ListItem[] | null {
+  const lines = text.replace(/\r/g, "").split("\n").map((l) => l.trim());
+  const h = lines.findIndex((l) => /descripci[oó]n|detalle|producto|art[ií]culo/i.test(l) && /\bcant(idad|\.)?\b/i.test(l));
+  if (h < 0) return null;
+  const cols = lines[h].split(/\s{2,}|\t/).map((c) => c.trim().toLowerCase());
+  const iDesc = cols.findIndex((c) => /descripci|detalle|producto|art[ií]culo/.test(c));
+  const iQty = cols.findIndex((c) => /^cant/.test(c));
+  const hasCode = cols.some((c) => /^c[oó]d/.test(c));
+  const out: ListItem[] = [];
+  const add = (description: string, quantity: string) => {
+    const d = description.replace(/\s{2,}/g, " ").trim();
+    const q = qty(quantity.replace(/^-/, ""));
+    if (d && /[a-záéíóúñ]/i.test(d) && Number(q) > 0) out.push({ description: d, quantity: q, detail: "" });
+  };
+  for (const line of lines.slice(h + 1)) {
+    if (!line) continue;
+    if (/^(sub\s*total|total|gravado|neto|iva\b|percep|cae\b|son:|observ)/i.test(line) && out.length) break;
+    // 1) columnas separadas (PDF): mismas columnas que el encabezado
+    const parts = line.split(/\s{2,}|\t/).map((c) => c.trim());
+    if (iDesc >= 0 && iQty >= 0 && parts.length === cols.length && new RegExp(`^(?:${AR})$`).test(parts[iQty])) { add(parts[iDesc], parts[iQty]); continue; }
+    // 2) todo en una línea (foto / texto plano): "[código] descripción cantidad precio importe"
+    const m = line.match(new RegExp(`^(.*?[a-záéíóúñ.)\\]].*?)\\s+(${AR})(?:\\s+(?:u|un|kg|mts?|lts?)\\.?)?\\s+\\$?\\s?(${AR})(?:\\s+\\$?\\s?(${AR}))?$`, "i"));
+    if (m) {
+      let d = m[1];
+      if (hasCode) d = d.replace(/^\S*\d\S*\s+|^[A-Z0-9]{2,}[-/.][A-Z0-9\-/.,]*\s+/, "");
+      add(d, m[2]);
+    }
+  }
+  return out.length ? out : null;
+}
+
 export function parseList(text: string, placeNames: string[] = []): ParsedList {
+  const inv = parseInvoice(text);
+  if (inv) return { items: inv, place: null, oc: null, notes: null };
   const oc = text.match(OC_RE)?.[0].replace(/\s+/g, "").toUpperCase() ?? null;
   const lines = text.replace(/\r/g, "").split("\n").map((l) => l.replace(OC_RE, "").replace(/\b(o\/c|oc|orden)\s*[:#]?\s*$/i, "").trim()).filter(Boolean);
   const items: ListItem[] = [];

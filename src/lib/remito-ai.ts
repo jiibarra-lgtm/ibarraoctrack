@@ -24,6 +24,9 @@ Reglas:
 
 export async function readListWithAi(text: string, placeNames: string[]): Promise<ParsedList & { source: "ia" | "lector" }> {
   const base = parseList(text, placeNames);
+  // factura con tabla: el lector propio ya saca producto y cantidad exactos, la IA no suma
+  const { parseInvoice } = await import("@/lib/remito-list");
+  if (parseInvoice(text)) return { ...base, source: "lector" };
   if (!listAiReady() || text.trim().length < 3) return { ...base, source: "lector" };
   try {
     const ctrl = new AbortController();

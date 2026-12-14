@@ -167,6 +167,30 @@ export async function readPastedList(text: string, placeNames: string[]) {
   return { ok: true as const, ...r };
 }
 
+/** Arma el remito desde el PDF o la foto de una factura, remito o nota (PDF: se lee el texto; foto: con IA). */
+export async function readListFile(form: FormData, placeNames: string[]) {
+  const s = await requireOrg();
+  if (!canEmit(s.org.role)) return { ok: false as const, error: "Tu rol no permite emitir remitos." };
+  const f = form.get("file");
+  if (!(f instanceof File) || !f.size) return { ok: false as const, error: "Elegí un PDF o una foto." };
+  if (f.size > 8_000_000) return { ok: false as const, error: "El archivo pesa más de 8 MB." };
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name) || Buffer.from(bytes.slice(0, 5)).toString() === "%PDF-";
+  let text: string | null = null;
+  if (isPdf) {
+    const { pdfLines } = await import("@/lib/invoice/pdf-lines");
+    text = (await pdfLines(bytes, 4).catch(() => [])).map((p) => p.join("\n")).join("\n").trim() || null;
+    if (!text) return { ok: false as const, error: "El PDF no tiene texto (parece escaneado). Sacale una foto y subila." };
+  } else if (/^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) {
+    const { imageToText } = await import("@/lib/remito-ai");
+    text = await imageToText(bytes);
+    if (!text) return { ok: false as const, error: "No pude leer la foto. Probá con el PDF, o con una foto más cerca y derecha." };
+  } else return { ok: false as const, error: "Subí un PDF o una foto (JPG o PNG)." };
+  const { readListWithAi } = await import("@/lib/remito-ai");
+  const r = await readListWithAi(text.slice(0, 8000), (placeNames ?? []).slice(0, 500).map(String));
+  return { ok: true as const, text: text.slice(0, 8000), ...r };
+}
+
 /**
  * Remito sugerido: qué y cuánto se le suele llevar a este lugar, según los remitos anteriores.
  * Por cada producto devuelve la cantidad más repetida por entrega (si siempre van 150 toallas, sugiere 150).

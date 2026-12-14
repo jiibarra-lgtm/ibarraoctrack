@@ -19,6 +19,7 @@ Reglas:
 - "description": el producto con la primera letra en mayúscula, sin la cantidad. Corregí errores de tipeo obvios (higienico → higiénico).
 - "detail": presentación, medida, marca o color si están; si no, "".
 - Fechas, "restan", "faltan", "pedido de X" y comentarios van a "notes", no como productos.
+- Si es una factura, remito o presupuesto (tiene columnas Descripción / Cantidad / Precio): un item por renglón de la tabla, "description" es la descripción completa tal cual (con medidas como 1/2, 5/8, 6MM), "quantity" es la columna Cantidad (2,18 → "2.18"; 4,00 → "4"). Ignorá precios, totales, IVA, CUIT, direcciones, teléfonos y datos del emisor; "place" es el cliente/destinatario sólo si aparece como tal.
 - No inventes productos ni cantidades. Si un producto no tiene cantidad, quantity "1".`;
 
 export async function readListWithAi(text: string, placeNames: string[]): Promise<ParsedList & { source: "ia" | "lector" }> {
@@ -51,4 +52,37 @@ export async function readListWithAi(text: string, placeNames: string[]): Promis
   } catch {
     return { ...base, source: "lector" };
   }
+}
+
+/**
+ * Lee el texto de una foto (factura, remito, nota escrita) con el modelo de visión de Cloudflare.
+ * Devuelve el texto tal cual, renglón por renglón; null si no hay IA o no se pudo.
+ */
+export async function imageToText(bytes: Uint8Array): Promise<string | null> {
+  if (!listAiReady()) return null;
+  const model = process.env.CLOUDFLARE_VISION_MODEL || "@cf/meta/llama-3.2-11b-vision-instruct";
+  const url = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`;
+  const headers = { authorization: `Bearer ${process.env.CLOUDFLARE_AI_TOKEN}`, "content-type": "application/json" };
+  const ask = () => fetch(url, {
+    method: "POST", cache: "no-store", headers,
+    body: JSON.stringify({
+      messages: [
+        { role: "system", content: "Transcribí el texto de la imagen tal cual, renglón por renglón. En tablas, un renglón por fila con las columnas separadas por espacios. No resumas ni agregues nada." },
+        { role: "user", content: "Transcribí todo el texto de esta imagen." },
+      ],
+      image: Array.from(bytes), max_tokens: 2500, temperature: 0,
+    }),
+  });
+  try {
+    let r = await ask();
+    let j = await r.json().catch(() => null) as { success?: boolean; result?: { response?: string }; errors?: { message?: string }[] } | null;
+    // la primera vez Cloudflare pide aceptar la licencia del modelo
+    if (!j?.success && JSON.stringify(j?.errors ?? "").toLowerCase().includes("agree")) {
+      await fetch(url, { method: "POST", cache: "no-store", headers, body: JSON.stringify({ prompt: "agree" }) }).catch(() => null);
+      r = await ask();
+      j = await r.json().catch(() => null) as typeof j;
+    }
+    const t = j?.success ? String(j.result?.response ?? "").trim() : "";
+    return t.length > 3 ? t : null;
+  } catch { return null; }
 }

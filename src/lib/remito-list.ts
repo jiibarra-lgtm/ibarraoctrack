@@ -9,13 +9,15 @@ const OC_RE = /\b\d{2,5}\s*-\s*\d{3,6}\s*-\s*OC\s*\d{2}\b/i;
 const NUM = String.raw`\d+(?:[.,]\d+)?`;
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 const clean = (s: string) => s.replace(/^[\s\-–•*·>]+|[\s\-–•*·.,;:]+$/g, "").replace(/\s{2,}/g, " ").trim();
-const qty = (s: string) => s.replace(/\.(?=\d{3}\b)/g, "").replace(",", ".");
+/** "1.200" → 1200 · "2,18" → 2.18 · "4,00" → 4 */
+const qty = (s: string) => { const v = s.replace(/\.(?=\d{3}\b)/g, "").replace(",", "."); return /\.0+$/.test(v) ? v.replace(/\.0+$/, "") : v; };
 
 /** Saca lo que no es producto: fechas "al 16/11", "restan", "pedido baar", numeración "1)". */
 function strip(s: string) {
   return s
-    .replace(/\b(al|hasta|para el|entrega)\s+\d{1,2}\/\d{1,2}(\/\d{2,4})?/gi, "")
-    .replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, "")
+    .replace(/\b(al|hasta|para el|entrega|del?)\s+\d{1,2}\/\d{1,2}(\/\d{2,4})?/gi, "")
+    // sólo fechas completas: "1/2", "1/4" o "5/8" son medidas (caños, mangueras)
+    .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, "")
     .replace(/^\s*(\d+[).]|[a-z][).])\s+/i, "")
     .replace(/\b(restan|faltan|quedan)\b\s*/gi, "");
 }
@@ -24,6 +26,9 @@ function one(raw: string): ListItem | null {
   const s = clean(strip(raw));
   if (!s || !/[a-záéíóúñ]/i.test(s)) return null;
   let m: RegExpMatchArray | null;
+  // renglón de factura: "Producto ... 5,00" (cantidad con dos decimales al final)
+  if ((m = s.match(/^(.*[a-záéíóúñ].*?)\s+(\d{1,6}(?:\.\d{3})*,\d{2})$/i)))
+    return { quantity: qty(m[2]), description: cap(clean(m[1])), detail: "" };
   // "92x12 higiénico beige de 36" → 92 · detalle "x12"
   if ((m = s.match(new RegExp(`^(${NUM})\\s*[xX×]\\s*(${NUM}\\s*(?:lts?|l|litros?|kg|gr?|ml|mts?|m|u|un|unidades)?)\\s+(.+)$`, "i"))))
     return { quantity: qty(m[1]), description: cap(clean(m[3])), detail: `x ${m[2].replace(/\s+/g, " ").trim()}` };
@@ -41,10 +46,15 @@ function one(raw: string): ListItem | null {
 
 /** Separa un renglón con varios productos: "45 litros de lavandina y 60 bidones de detergente", "a - b - c". */
 function split(line: string): string[] {
-  return line
-    .split(/\s*\.-\s*|\s+[-–]\s+|\s*;\s*|\s*\|\s*|,\s*(?=\d)|\s+y\s+(?=\d)|\s+\+\s+/)
-    .map((x) => x.trim()).filter(Boolean);
+  // lo que está entre paréntesis no se corta: "KIT (4 tirafondo y 4 tornillos)"
+  const keep: string[] = [];
+  const masked = line.replace(/\([^()]*\)/g, (m) => { keep.push(m); return `\u0000${keep.length - 1}\u0000`; });
+  return masked
+    .split(/\s*\.-\s*|\s+[-–]\s+|\s*;\s*|\s*\|\s*|(?<!\d),\s*(?=\d)|\s+y\s+(?=\d)|\s+\+\s+/)
+    .map((x) => x.replace(/\u0000(\d+)\u0000/g, (_, i: string) => keep[Number(i)]).trim()).filter(Boolean);
 }
+/** Encabezados de factura, remito o planilla: no son productos. */
+const HEADER = /^(descripci[oó]n|detalle|producto|art[ií]culo|cantidad|cant\.?|c[oó]digo|precio|p\.?\s*unit|importe|subtotal|total|bonif|iva|u\.?\s*medida)\b/i;
 
 export function parseList(text: string, placeNames: string[] = []): ParsedList {
   const oc = text.match(OC_RE)?.[0].replace(/\s+/g, "").toUpperCase() ?? null;
@@ -53,6 +63,7 @@ export function parseList(text: string, placeNames: string[] = []): ParsedList {
   let place: string | null = null;
   const notes: string[] = [];
   for (const [i, line] of lines.entries()) {
+    if (HEADER.test(line) && line.split(/\s+/).every((w) => HEADER.test(w) || w.length < 3)) continue;
     const hasNum = /\d/.test(line);
     // primer renglón sin cantidades: suele ser el lugar ("Hospital Pirovano")
     if (!hasNum && !place && (i === 0 || matchPlace(line, placeNames))) { place = line.replace(/[:\-–]+$/, "").trim(); continue; }

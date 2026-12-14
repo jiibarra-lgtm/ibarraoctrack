@@ -3,7 +3,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import QRCode from "qrcode";
-import { CalendarClock, ClipboardPaste, FileText, Link2, Loader2, Plus, Save, Search, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarClock, ClipboardPaste, FileText, FileUp, Link2, Loader2, Plus, Save, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
 import { RemitoSheet } from "@/components/remito/remito-sheet";
@@ -13,13 +13,24 @@ import { formatMoney } from "@/lib/format";
 import { parseArNumber } from "@/lib/money";
 
 const num = (v: string) => Number(parseArNumber(v) ?? 0);
-import { deleteRemitoDraft, emitRemito, findOrderForRemito, readPastedList, saveRemitoDraft, searchProducts, type OrderForRemito } from "./actions";
+import { deleteRemitoDraft, emitRemito, findOrderForRemito, readListFile, readPastedList, saveRemitoDraft, searchProducts, type OrderForRemito } from "./actions";
 import { matchPlace } from "@/lib/remito-list";
 
 export type PlaceOption = { key: string; name: string; address: string | null; cuit: string | null; iva: string | null; place_id?: string; customer_id?: string };
 type Row = { key: string; description: string; quantity: string; detail: string; price: string; purchase_order_item_id?: string; product_id?: string; line?: number; max?: string };
 
 const uid = () => Math.random().toString(36).slice(2);
+
+/** Achica la foto (lado mayor 1800 px, JPEG) para que suba rápido y entre en el límite del servidor. */
+async function shrinkImage(f: File): Promise<File> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.85));
+  return blob ? new File([blob], "foto.jpg", { type: "image/jpeg" }) : f;
+}
 const label = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-subtle";
 const field = "h-10 w-full rounded-xl border border-card-border bg-field px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 
@@ -85,6 +96,17 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
   const [reading, setReading] = React.useState(false);
 
   // Listado pegado → renglones (y lugar / OC si aparecen)
+  const fileRef = React.useRef<HTMLInputElement>(null);
+  const readFile = async (f: File | undefined) => {
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f.type.startsWith("image/") ? await shrinkImage(f).catch(() => f) : f);
+    setReading(true);
+    const r = await readListFile(fd, places.map((p) => p.name)).catch(() => ({ ok: false as const, error: "No se pudo leer el archivo." }));
+    if (fileRef.current) fileRef.current.value = "";
+    if (!r.ok) { setReading(false); toast.error(r.error); return; }
+    await readList(r.text);
+  };
   const readList = async (text: string) => {
     if (!text.trim()) return;
     setReading(true);
@@ -258,10 +280,16 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
           </div>
           <div className="mb-3 rounded-xl border border-dashed border-card-border bg-field/40 p-3">
             {paste === null ? (
-              <button type="button" onClick={() => setPaste("")} className="flex w-full items-center gap-2 text-left text-sm">
-                <ClipboardPaste className="size-4 text-brand" />
-                <span><b>Pegar un listado</b> <span className="text-fg-subtle">· de WhatsApp, un mail o una nota: se arma el remito solo</span></span>
-              </button>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button type="button" onClick={() => setPaste("")} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
+                  <ClipboardPaste className="size-4 shrink-0 text-brand" />
+                  <span><b>Pegar un listado</b> <span className="text-fg-subtle">· de WhatsApp, un mail o una nota: se arma el remito solo</span></span>
+                </button>
+                <input ref={fileRef} type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => void readFile(e.target.files?.[0])} />
+                <Button type="button" size="sm" variant="secondary" loading={reading} onClick={() => fileRef.current?.click()}>
+                  <FileUp className="size-4" /> Desde factura o foto
+                </Button>
+              </div>
             ) : (
               <div className="space-y-2">
                 <label htmlFor="r-paste" className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-brand" /> Pegá el listado</label>

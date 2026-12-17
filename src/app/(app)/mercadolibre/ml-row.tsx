@@ -3,12 +3,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, ExternalLink, FileCheck2, FileSearch, Link2, Loader2, Undo2, Unlink } from "lucide-react";
+import { Ban, ExternalLink, FileCheck2, FileSearch, FileText, Link2, Loader2, Undo2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlays";
 import { Input } from "@/components/ui/primitives";
 import { formatDate, formatMoney, formatQty } from "@/lib/format";
-import { INVOICE_STATE, ML_STATUS, invoiceNumber, invoiceState, mlMargin, mlUrl, type MlRow } from "@/lib/mercadolibre";
+import { INVOICE_STATE, ML_STATUS, invoiceDocReason, invoiceNumber, invoiceState, mlMargin, mlUrl, type MlRow } from "@/lib/mercadolibre";
 import { cn } from "@/lib/utils";
 import { invoiceCandidates, linkInvoice, linkMl, mlSuggestions, setMlPrice, setNoInvoice, unlinkMl, type InvoiceCandidate, type MlSuggestion } from "./actions";
 
@@ -191,7 +191,13 @@ function InvoiceLine({ r, canEdit }: { r: MlRow; canEdit: boolean }) {
           {canEdit && <button type="button" disabled={busy} title="No es esta factura" onClick={() => run(() => linkInvoice(r.id, null))} className="text-fg-subtle hover:text-danger">{busy ? <Loader2 className="size-3.5 animate-spin" /> : <Unlink className="size-3.5" />}</button>}
         </>
       )}
-      {canEdit && (st === "esperando" || st === "falta") && (
+      {st === "recibida" && (
+        <>
+          <span className="text-fg-muted">{invoiceDocReason(r.invoice_doc ?? null)}</span>
+          <a href={`/api/ml/compras/factura?order=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-fg hover:underline"><FileText className="size-3" /> Ver PDF</a>
+        </>
+      )}
+      {canEdit && (st === "esperando" || st === "falta" || st === "recibida") && (
         <>
           <InvoiceDialog r={r} />
           <button type="button" disabled={busy} onClick={() => run(() => setNoInvoice(r.id, true))} className="text-fg-subtle hover:text-fg hover:underline">No lleva factura</button>

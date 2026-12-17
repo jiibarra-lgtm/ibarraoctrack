@@ -10,20 +10,24 @@ export type MlRow = {
   po_item_quantity: string | null; po_item_unit_price: string | null;
   invoice_id: string | null; invoice_link: "auto" | "manual" | null; invoice_none: boolean; invoice_checked_at: string | null; invoice_fetched_at: string | null;
   inv_letter: string | null; inv_pos: number | null; inv_number: number | null; inv_total: string | null; inv_supplier: string | null; inv_date: string | null; inv_source: string | null;
+  invoice_doc?: { source?: string; pack?: string; file_id?: string; filename?: string | null; letter?: string | null; result?: string } | null;
 };
 
 /** Estado de la factura de una compra de ML. */
-export type InvoiceState = "cargada" | "no_lleva" | "esperando" | "falta" | "cancelada";
-export function invoiceState(r: Pick<MlRow, "kind" | "status" | "invoice_id" | "invoice_none" | "ordered_at" | "created_at">, now = Date.now()): InvoiceState | null {
+export type InvoiceState = "cargada" | "recibida" | "no_lleva" | "esperando" | "falta" | "cancelada";
+export function invoiceState(r: Pick<MlRow, "kind" | "status" | "invoice_id" | "invoice_none" | "ordered_at" | "created_at"> & { invoice_doc?: MlRow["invoice_doc"] }, now = Date.now()): InvoiceState | null {
   if (r.kind !== "compra") return null;
   if (r.invoice_id) return "cargada";
   if (r.status === "cancelada") return "cancelada";
   if (r.invoice_none) return "no_lleva";
+  // el vendedor la mandó (subida a ML o por mensaje) pero no se pudo cargar: no se pudo leer, no es A, o no está a tu nombre
+  if (r.invoice_doc?.file_id) return "recibida";
   // el vendedor tiene hasta ~30 días para subirla
   return now - Date.parse(r.ordered_at ?? r.created_at) < 30 * 864e5 ? "esperando" : "falta";
 }
 export const INVOICE_STATE: Record<InvoiceState, { label: string; tone: string }> = {
   cargada: { label: "Factura cargada", tone: "bg-accent-soft text-accent" },
+  recibida: { label: "Llegó, falta cargar", tone: "bg-brand/15 text-brand" },
   no_lleva: { label: "No lleva factura", tone: "bg-field text-fg-muted" },
   esperando: { label: "Esperando factura", tone: "bg-warn-soft text-warn" },
   falta: { label: "Falta la factura", tone: "bg-danger-soft text-danger" },
@@ -49,4 +53,16 @@ export function mlMargin(r: MlRow): { unit: number; pct: number } | null {
   const cost = Number(r.unit_value), sale = Number(r.po_item_unit_price);
   if (!(sale > 0)) return null;
   return { unit: sale - cost, pct: ((sale - cost) / sale) * 100 };
+}
+
+/** Por qué una factura que mandó el vendedor no quedó cargada. */
+export function invoiceDocReason(d: MlRow["invoice_doc"]): string {
+  if (!d) return "";
+  const r = d.result ?? "";
+  if (d.letter && d.letter !== "A") return `Llegó Factura ${d.letter}: pedile la A`;
+  if (r === "sin_leer") return "El PDF no se pudo leer (escaneado o imagen)";
+  if (r.includes("no_es_a_nombre")) return "No está a nombre de tu CUIT";
+  if (r.includes("sin_cae")) return "No se encontró el CAE en el PDF";
+  if (r === "detectada_por_mensajes") return "La detectó el bot de mensajes";
+  return "No se pudo cargar sola";
 }

@@ -75,10 +75,10 @@ export default async function MercadoLibrePage({ searchParams }: { searchParams:
   const writable = canWrite(s.org.role);
   // checker de facturas de compras (sin canceladas)
   const inv = (list: MlRow[]) => {
-    const c: Record<InvoiceState, number> = { cargada: 0, no_lleva: 0, esperando: 0, falta: 0, cancelada: 0 };
+    const c: Record<InvoiceState, number> = { cargada: 0, recibida: 0, no_lleva: 0, esperando: 0, falta: 0, cancelada: 0 };
     for (const r of list) { const x = invoiceState(r); if (x) c[x]++; }
-    const base = c.cargada + c.esperando + c.falta;
-    return { ...c, base, pct: base ? Math.round((c.cargada / base) * 100) : 100 };
+    const base = c.cargada + c.recibida + c.esperando + c.falta;
+    return { ...c, base, pct: base ? Math.round(((c.cargada + c.recibida) / base) * 100) : 100 };
   };
   const invAll = inv(compras);
   const invByMonth = months.map((m) => ({ m, ...inv(compras.filter((r) => ym(r.ordered_at ?? r.created_at) === m)) }));
@@ -118,15 +118,16 @@ export default async function MercadoLibrePage({ searchParams }: { searchParams:
               <p className="mt-1 text-xs text-fg-muted">Qué compras ya tienen la factura del vendedor cargada en el sistema (bajada de ML, por mail, de Drive o subida a mano) y cuáles no.</p>
               <div className="mt-3 flex items-baseline gap-2">
                 <span className="text-2xl font-semibold tabular">{invAll.pct}%</span>
-                <span className="text-xs text-fg-subtle">{invAll.cargada} de {invAll.base} compras con factura</span>
+                <span className="text-xs text-fg-subtle">{invAll.cargada + invAll.recibida} de {invAll.base} compras con factura{invAll.recibida ? ` (${invAll.recibida} sin cargar)` : ""}</span>
               </div>
               <div className="mt-2 flex h-1.5 overflow-hidden rounded bg-field">
                 <div className="bg-accent" style={{ width: `${invAll.base ? (invAll.cargada / invAll.base) * 100 : 0}%` }} />
+                <div className="bg-brand" style={{ width: `${invAll.base ? (invAll.recibida / invAll.base) * 100 : 0}%` }} />
                 <div className="bg-warn" style={{ width: `${invAll.base ? (invAll.esperando / invAll.base) * 100 : 0}%` }} />
                 <div className="bg-danger" style={{ width: `${invAll.base ? (invAll.falta / invAll.base) * 100 : 0}%` }} />
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {(["cargada", "esperando", "falta", "no_lleva"] as const).map((k) => (
+                {(["cargada", "recibida", "esperando", "falta", "no_lleva"] as const).filter((k) => k !== "recibida" || invAll.recibida).map((k) => (
                   <Link key={k} href={href({ f: `fac_${k}` })} className={cn("rounded-md px-2 py-1 text-[11px] font-medium", INVOICE_STATE[k].tone, f === `fac_${k}` && "ring-1 ring-fg/40")}>
                     {INVOICE_STATE[k].label} · {invAll[k]}
                   </Link>
@@ -135,13 +136,14 @@ export default async function MercadoLibrePage({ searchParams }: { searchParams:
             </div>
             <div className="min-w-0 flex-1 overflow-x-auto">
               <table className="w-full min-w-[440px] text-xs">
-                <thead className="text-fg-subtle"><tr><th className="py-1.5 text-left font-medium">Mes</th><th className="text-right font-medium">Compras</th><th className="text-right font-medium">Con factura</th><th className="text-right font-medium">Esperando</th><th className="text-right font-medium">Faltan</th><th className="w-28 pl-3 text-left font-medium">%</th></tr></thead>
+                <thead className="text-fg-subtle"><tr><th className="py-1.5 text-left font-medium">Mes</th><th className="text-right font-medium">Compras</th><th className="text-right font-medium">Con factura</th><th className="text-right font-medium">Sin cargar</th><th className="text-right font-medium">Esperando</th><th className="text-right font-medium">Faltan</th><th className="w-28 pl-3 text-left font-medium">%</th></tr></thead>
                 <tbody className="tabular">
                   {invByMonth.slice().reverse().map((x) => (
                     <tr key={x.m} className="border-t border-border">
                       <td className="py-1.5 capitalize">{monthLabel(x.m)}</td>
                       <td className="text-right">{x.base}</td>
                       <td className="text-right text-accent">{x.cargada}</td>
+                      <td className="text-right text-brand">{x.recibida || "—"}</td>
                       <td className="text-right text-warn">{x.esperando || "—"}</td>
                       <td className={cn("text-right", x.falta ? "font-semibold text-danger" : "text-fg-subtle")}>{x.falta || "—"}</td>
                       <td className="pl-3"><div className="flex items-center gap-2"><div className="h-1 w-16 overflow-hidden rounded bg-field"><div className="h-full bg-accent" style={{ width: `${x.pct}%` }} /></div>{x.base ? `${x.pct}%` : "—"}</div></td>

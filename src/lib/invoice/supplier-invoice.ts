@@ -241,6 +241,13 @@ export function parseSupplierInvoice(pages: string[][], hints: { ownCuit?: strin
     }
     if (issue_date) break;
   }
+  // fecha en casilleros: "Fecha" y abajo "04  12  2026"
+  if (!issue_date) {
+    for (const l of lines) {
+      const m = l.match(/^(?:fecha[:\s]*)?(\d{1,2})\s+(\d{1,2})\s+(20\d{2})$/i);
+      if (m && (issue_date = isoDate(m[1], m[2], m[3]))) break;
+    }
+  }
 
   // CUIT: emisor primero
   const found: string[] = [];

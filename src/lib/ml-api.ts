@@ -203,12 +203,13 @@ export async function restockMercadoLibre(rpc: MlRpc, stock: MlRpc) {
  * Baja las facturas que suben los vendedores a cada compra (PDF), las lee y las guarda en Precios de proveedores.
  * `parse` recibe el PDF y devuelve los datos de la factura (se pasa desde afuera para no cargar el lector acá).
  */
-export async function fetchMlInvoices(rpc: MlRpc, stock: MlRpc, parse: (pdf: Uint8Array, filename: string) => Promise<Record<string, unknown> | null>, limit = 20) {
-  const targets = (await stock("invoice_targets", { limit })) as unknown as { id: string; ids: string[]; title: string; seller: string | null }[];
+export async function fetchMlInvoices(rpc: MlRpc, stock: MlRpc, parse: (pdf: Uint8Array, filename: string) => Promise<Record<string, unknown> | null>, limit = 30) {
+  const targets = (await stock("invoice_targets", { limit })) as unknown as { id: string; ids: string[]; title: string; seller: string | null; date: string | null }[];
   if (!Array.isArray(targets) || !targets.length) return { checked: 0, saved: 0 };
   const t = await mlToken(rpc);
   if (!t) return { checked: 0, saved: 0 };
   const done: string[] = [], checked: string[] = [];
+  const results: Record<string, number> = {};
   let saved = 0;
   for (const o of targets) {
     let docs: { pack: string; list: { id: string; file_type?: string; filename?: string }[] } | null = null;
@@ -218,23 +219,31 @@ export async function fetchMlInvoices(rpc: MlRpc, stock: MlRpc, parse: (pdf: Uin
       if (!r.ok) break;
       const j = await r.json().catch(() => ({}));
       docs = { pack, list: j.fiscal_documents ?? [] };
-      break;
+      if (docs.list.length) break; // en una compra con varias órdenes la factura puede estar en cualquiera
     }
     if (!docs) { done.push(o.id); continue; }
     if (!docs.list.length) { checked.push(o.id); continue; } // el vendedor todavía no la subió: se vuelve a mirar en 12 horas
-    for (const d of docs.list.slice(0, 3)) {
-      if (d.file_type && !/pdf/i.test(d.file_type) && !/\.pdf$/i.test(d.filename ?? "")) continue;
-      const r = await fetch(`${API}/packs/${docs.pack}/fiscal_documents/${d.id}`, { headers: { authorization: `Bearer ${t.token}` }, cache: "no-store" });
-      if (!r.ok) continue;
+    // la factura (no notas de crédito ni otros papeles): la primera PDF
+    const d = docs.list.find((x) => !x.file_type || /pdf/i.test(x.file_type) || /\.pdf$/i.test(x.filename ?? "")) ?? docs.list[0];
+    const doc = { source: "ml", pack: docs.pack, file_id: d.id, filename: d.filename ?? null };
+    let inv: Record<string, unknown> | null = null;
+    const r = await fetch(`${API}/packs/${docs.pack}/fiscal_documents/${d.id}`, { headers: { authorization: `Bearer ${t.token}` }, cache: "no-store" });
+    if (r.ok) {
       const bytes = new Uint8Array(await r.arrayBuffer());
-      if (bytes.length > 6_000_000 || Buffer.from(bytes.slice(0, 5)).toString() !== "%PDF-") continue;
-      const inv = await parse(bytes, d.filename ?? `${d.id}.pdf`).catch(() => null);
-      if (!inv) continue;
-      const res = await stock("store_invoice", { ...inv, mail_id: `ml:${d.id}`, supplier_hint: o.seller ?? "Mercado Libre", mail_subject: o.title });
-      if (res.result === "nueva") saved++;
+      if (bytes.length <= 6_000_000 && Buffer.from(bytes.slice(0, 5)).toString() === "%PDF-") inv = await parse(bytes, d.filename ?? `${d.id}.pdf`).catch(() => null);
     }
-    done.push(o.id);
+    if (inv) {
+      // sin fecha legible: la de la compra (ARCA la corrige cuando la tenga)
+      if (!inv.issue_date && o.date) inv.issue_date = String(o.date).slice(0, 10);
+      inv = { ...inv, mail_id: `ml:${d.id}`, supplier_hint: o.seller ?? "Mercado Libre", mail_subject: o.title };
+    }
+    // se guarda y se vincula con ESTA compra; si no se pudo leer o no es A, igual queda anotado que llegó
+    const res = await stock("order_invoice", { order_id: o.id, invoice: inv, doc: { ...doc, letter: (inv?.letter as string) ?? null } }).catch(() => null);
+    const k = String(res?.result ?? "error").split(":")[0];
+    results[k] = (results[k] ?? 0) + 1;
+    if (res?.result === "nueva") saved++;
+    if (!res) checked.push(o.id); // falló la base: se reintenta
   }
   if (done.length || checked.length) await stock("invoice_done", { ids: done, checked });
-  return { checked: targets.length, saved };
+  return { checked: targets.length, saved, results };
 }

@@ -48,6 +48,28 @@ type Log = { kind: string; ref: string; state: string; title: string | null; cou
 type BuyOrder = ApiOrder & { seller?: { id: number; nickname?: string } };
 type Msg = { from?: { user_id?: number | string }; message_date?: { created?: string }; text?: string; message_attachments?: { filename?: string; original_filename?: string; type?: string }[] | null };
 
+/** Guarda un registro y confirma que quedó (se usa ANTES de mandar: si no se pudo guardar, no se manda, así nunca se repite). */
+const claim = async (store: Store, row: Record<string, unknown>, prev?: { sent: number; state: string } | null) => {
+  try {
+    const r = await store("msg_claim", { row, expect_sent: prev ? prev.sent : null, expect_state: prev ? prev.state : null });
+    return (r as { ok?: boolean }).ok === true; // si otra vuelta ya lo reservó, ésta no manda
+  } catch { return false; }
+};
+/**
+ * Junta órdenes de la misma persona hechas en un rato (ML a veces no las agrupa en un pack:
+ * 3 cosas al mismo vendedor = 3 órdenes). Así va un solo mensaje con todos los productos.
+ */
+function groupNear<T extends { date_created: string }>(packs: Map<string, T[]>, who: (o: T) => string, minutes = 30) {
+  const list = [...packs.entries()].sort((a, b) => Date.parse(a[1][0].date_created) - Date.parse(b[1][0].date_created));
+  const groups: { refs: string[]; orders: T[]; at: number; who: string }[] = [];
+  for (const [ref, os] of list) {
+    const w = who(os[0]); const at = Date.parse(os[0].date_created);
+    const g = groups.find((x) => x.who === w && Math.abs(at - x.at) <= minutes * 60_000);
+    if (g) { g.refs.push(ref); g.orders.push(...os); } else groups.push({ refs: [ref], orders: [...os], at, who: w });
+  }
+  return groups;
+}
+
 const fill = (t: string, v: Record<string, string>) => t.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 350);
 const short = (t: string) => (t.length > 70 ? `${t.slice(0, 67).trim()}…` : t);
 const days = (iso: string | null) => (iso ? (Date.now() - Date.parse(iso)) / 864e5 : Infinity);
@@ -80,7 +102,21 @@ export async function runPurchaseInvoices(ml: Ml, store: Store, prefs: MsgPrefs)
   const out: Record<string, unknown>[] = [];
   let pedidas = 0, recordadas = 0, recibidas = 0;
 
-  await pool([...packs.entries()], 3, async ([ref, os]) => {
+  const groups = groupNear(packs, (o) => String(o.seller!.id));
+  await pool(groups, 3, async (g) => {
+    // la orden "principal" es la que ya tiene la conversación; las demás quedan como agrupadas
+    const ref = g.refs.find((r) => logs.get(r) && logs.get(r)!.state !== "agrupada") ?? g.refs[0];
+    const os = g.orders;
+    for (const r of g.refs) {
+      const l = logs.get(r);
+      if (r !== ref && (!l || !["agrupada", "recibida", "cerrada"].includes(l.state)))
+        out.push({ kind: "compra_factura", ref: r, state: "agrupada", title: `Junto con ${ref}`, counterpart: os[0].seller?.nickname ?? null, counterpart_id: String(os[0].seller!.id), sent: 0, updated_at: new Date().toISOString() });
+    }
+    // ¿ya se le pidió hace poco a este vendedor por otra compra? no se le escribe dos veces seguidas
+    if (!logs.get(ref) && [...logs.values()].some((l) => l.kind === "compra_factura" && l.counterpart_id === String(os[0].seller!.id) && l.sent > 0 && days(l.last_sent_at) < 1 / 48)) {
+      out.push({ kind: "compra_factura", ref, state: "agrupada", title: "Ya se le pidió hace minutos", counterpart_id: String(os[0].seller!.id), sent: 0, updated_at: new Date().toISOString() });
+      return;
+    }
     const log = logs.get(ref);
     if (log && ["recibida", "no_es_a_avisada", "cerrada"].includes(log.state)) return;
     if (log && days(log.created_at) > 30) { out.push({ kind: "compra_factura", ref, state: "cerrada", updated_at: new Date().toISOString() }); return; }
@@ -93,13 +129,17 @@ export async function runPurchaseInvoices(ml: Ml, store: Store, prefs: MsgPrefs)
 
     // ¿llegó la factura? 1) la que el vendedor sube a la compra en ML; 2) un PDF que mande por mensaje
     let invoice: Record<string, unknown> | null = null;
-    const fd = await ml.get<{ fiscal_documents?: { id: string; filename?: string; file_type?: string }[] }>(`/packs/${ref}/fiscal_documents`);
-    const doc = fd.ok ? fd.data?.fiscal_documents?.[0] : undefined;
+    let doc: { id: string; filename?: string } | undefined, docRef = ref;
+    for (const r of [ref, ...g.refs.filter((x) => x !== ref)]) {
+      const fd = await ml.get<{ fiscal_documents?: { id: string; filename?: string; file_type?: string }[] }>(`/packs/${r}/fiscal_documents`);
+      doc = fd.ok ? fd.data?.fiscal_documents?.[0] : undefined;
+      if (doc) { docRef = r; break; }
+    }
     if (doc) {
       let letter: string | null = null;
-      const pdf = await ml.raw(`/packs/${ref}/fiscal_documents/${doc.id}`).catch(() => null);
+      const pdf = await ml.raw(`/packs/${docRef}/fiscal_documents/${doc.id}`).catch(() => null);
       if (pdf?.ok) letter = await letterOf(new Uint8Array(await pdf.arrayBuffer()));
-      invoice = { source: "ml", file_id: doc.id, filename: doc.filename ?? null, letter };
+      invoice = { source: "ml", file_id: doc.id, filename: doc.filename ?? null, letter, pack: docRef };
     }
     if (!invoice && log) {
       const m = await ml.get<{ messages?: Msg[] }>(`/messages/packs/${ref}/sellers/${seller.id}?tag=post_sale&mark_as_read=false&limit=20`);
@@ -119,35 +159,40 @@ export async function runPurchaseInvoices(ml: Ml, store: Store, prefs: MsgPrefs)
       const letter = invoice.letter as string | null;
       if (letter && letter !== "A") {
         // llegó B o C: se le pide una sola vez que la rehaga
+        if (!(await claim(store, { ...base, state: "no_es_a_avisada", invoice, sent: (log?.sent ?? 0) + 1, last_sent_at: new Date().toISOString(), last_error: null }, log ?? null))) return;
         const s = await send(fill(prefs.fixText, { producto: short(title), letra: `Factura ${letter}` }));
-        out.push({ ...base, state: s.ok ? "no_es_a_avisada" : "no_es_a", invoice, sent: (log?.sent ?? 0) + (s.ok ? 1 : 0), last_sent_at: s.ok ? new Date().toISOString() : log?.last_sent_at ?? null, last_error: s.ok ? null : s.error ?? null });
+        if (!s.ok) out.push({ ...base, state: "no_es_a", invoice, sent: log?.sent ?? 0, last_sent_at: log?.last_sent_at ?? null, last_error: s.error ?? null });
       } else { recibidas++; out.push({ ...base, state: "recibida", invoice, sent: log?.sent ?? 0, last_error: null }); }
       return;
     }
 
     if (!log) {
+      // primero se anota como enviado; si no se pudo anotar, no se manda (así no se repite)
+      if (!(await claim(store, { ...base, state: "pedida", sent: 1, last_sent_at: new Date().toISOString(), invoice: null, last_error: null }, null))) return;
       const s = await send(fill(prefs.buyText, { producto: short(title) }));
       if (s.ok) pedidas++;
-      out.push({ ...base, state: s.ok ? "pedida" : "error", sent: s.ok ? 1 : 0, last_sent_at: s.ok ? new Date().toISOString() : null, invoice: null, last_error: s.ok ? null : s.error ?? "No se pudo enviar" });
+      else out.push({ ...base, state: "error", sent: 0, last_sent_at: null, invoice: null, last_error: s.error ?? "No se pudo enviar" });
       return;
     }
     if (log.state === "error" && log.sent === 0) {
       // reintenta el primer pedido (una vez por hora como mucho)
       if (days(log.last_sent_at ?? log.created_at) < 1 / 24) return;
+      if (!(await claim(store, { ...base, state: "pedida", sent: 1, last_sent_at: new Date().toISOString(), last_error: null }, log))) return;
       const s = await send(fill(prefs.buyText, { producto: short(title) }));
       if (s.ok) pedidas++;
-      out.push({ ...base, state: s.ok ? "pedida" : "error", sent: s.ok ? 1 : 0, last_sent_at: new Date().toISOString(), last_error: s.ok ? null : s.error ?? null });
+      else out.push({ ...base, state: "error", sent: 0, last_sent_at: new Date().toISOString(), last_error: s.error ?? null });
       return;
     }
     // no llegó: recordatorio cada N días, hasta el máximo
-    if (log.sent - 1 < prefs.maxReminders && days(log.last_sent_at) >= prefs.remindDays) {
+    if (log.sent >= 1 && log.sent - 1 < prefs.maxReminders && days(log.last_sent_at) >= prefs.remindDays) {
+      if (!(await claim(store, { ...base, state: "recordada", sent: log.sent + 1, last_sent_at: new Date().toISOString(), last_error: null }, log))) return;
       const s = await send(fill(prefs.remindText, { producto: short(title) }));
       if (s.ok) recordadas++;
-      out.push({ ...base, state: s.ok ? "recordada" : log.state, sent: log.sent + (s.ok ? 1 : 0), last_sent_at: s.ok ? new Date().toISOString() : log.last_sent_at, last_error: s.ok ? null : s.error ?? null });
+      else out.push({ ...base, state: log.state, sent: log.sent, last_sent_at: log.last_sent_at, last_error: s.error ?? null });
     }
   });
   await upsert(store, out);
-  return { compras: packs.size, pedidas, recordadas, recibidas };
+  return { compras: groups.length, pedidas, recordadas, recibidas };
 }
 
 // ---------------------------------------------------------------------------
@@ -176,15 +221,25 @@ export async function runSaleMessages(ml: Ml, store: Store, prefs: MsgPrefs, sal
     for (const o of sales.filter((x) => x.status === "paid" && Date.parse(x.date_created) >= since - 60_000)) {
       const k = String(o.pack_id ?? o.id); packs.set(k, [...(packs.get(k) ?? []), o]);
     }
-    await pool([...packs.entries()].filter(([k]) => !logs.has(`venta_mensaje:${k}`)), 3, async ([ref, os]) => {
-      const title = os.map((o) => o.order_items.map((i) => i.item.title).join(", ")).join(", ");
+    const sentTo = (id: string) => [...logs.values()].some((l) => l.kind === "venta_mensaje" && l.counterpart_id === id && l.sent > 0 && days(l.last_sent_at) < 0.5);
+    const groups = groupNear(packs, (o) => String(o.buyer?.id ?? o.id));
+    await pool(groups.filter((g) => !g.refs.some((r) => logs.has(`venta_mensaje:${r}`))), 3, async (g) => {
+      const [ref, ...rest] = g.refs;
+      const os = g.orders;
       const b = os[0].buyer;
+      const bid = b?.id ? String(b.id) : null;
+      const now = new Date().toISOString();
+      for (const r of rest) out.push({ kind: "venta_mensaje", ref: r, state: "agrupada", title: `Junto con ${ref}`, counterpart: b?.nickname ?? null, counterpart_id: bid, sent: 0, updated_at: now });
+      const title = os.map((o) => o.order_items.map((i) => i.item.title).join(", ")).join(", ");
+      const base = { kind: "venta_mensaje", ref, title, counterpart: b?.nickname ?? null, counterpart_id: bid, amount: os.reduce((a, o) => a + Number(o.total_amount ?? 0), 0), updated_at: now };
+      // al mismo comprador, un solo mensaje cada 12 horas aunque haga varias compras
+      if (bid && sentTo(bid)) { out.push({ ...base, state: "agrupada", sent: 0 }); return; }
+      if (!(await claim(store, { ...base, state: "enviado", sent: 1, last_sent_at: now, last_error: null }, null))) return;
       const text = fill(prefs.saleText, { nombre: (b?.first_name ?? "").split(" ")[0] || "", producto: short(title) });
       // ML sólo deja que el vendedor empiece la conversación eligiendo un motivo ("Otros", 1 mensaje)
       const r = await ml.post(`/messages/action_guide/packs/${ref}/option?tag=post_sale`, { option_id: "OTHER", text });
       if (r.ok) enviados++;
-      out.push({ kind: "venta_mensaje", ref, state: r.ok ? "enviado" : "error", title, counterpart: b?.nickname ?? null, counterpart_id: b?.id ? String(b.id) : null,
-        amount: os.reduce((a, o) => a + Number(o.total_amount ?? 0), 0), sent: r.ok ? 1 : 0, last_sent_at: new Date().toISOString(), last_error: r.ok ? null : r.error ?? null, updated_at: new Date().toISOString() });
+      else out.push({ ...base, state: "error", sent: 0, last_error: r.error ?? null });
     });
   }
 
@@ -198,10 +253,11 @@ export async function runSaleMessages(ml: Ml, store: Store, prefs: MsgPrefs, sal
       const buyerMsg = (m.ok ? m.data?.messages ?? [] : []).find((x) => String(x.from?.user_id) !== String(ml.userId));
       const buyerId = buyerMsg?.from?.user_id;
       if (!buyerId) return;
+      const row = { kind: "venta_fuera_horario", ref, counterpart_id: String(buyerId), updated_at: new Date().toISOString() };
+      if (!(await claim(store, { ...row, state: "enviado", sent: (prev?.sent ?? 0) + 1, last_sent_at: new Date().toISOString(), last_error: null }, prev ?? null))) return;
       const r = await ml.post(`/messages/packs/${ref}/sellers/${ml.userId}?tag=post_sale`, { from: { user_id: String(ml.userId) }, to: { user_id: String(buyerId) }, text: prefs.offHoursText.slice(0, 350) });
       if (r.ok) fuera++;
-      out.push({ kind: "venta_fuera_horario", ref, state: r.ok ? "enviado" : "error", counterpart_id: String(buyerId), sent: (prev?.sent ?? 0) + (r.ok ? 1 : 0),
-        last_sent_at: new Date().toISOString(), last_error: r.ok ? null : r.error ?? null, updated_at: new Date().toISOString() });
+      else out.push({ ...row, state: "error", sent: prev?.sent ?? 0, last_sent_at: prev?.last_sent_at ?? null, last_error: r.error ?? null });
     });
   }
   await upsert(store, out);

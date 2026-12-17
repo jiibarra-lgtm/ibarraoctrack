@@ -212,16 +212,19 @@ export async function fetchMlInvoices(rpc: MlRpc, stock: MlRpc, parse: (pdf: Uin
   const results: Record<string, number> = {};
   let saved = 0;
   for (const o of targets) {
+    // la compra tiene el número del paquete y el de cada orden: ML contesta error con los que no son el paquete,
+    // así que se prueban todos (antes cortaba en el primer error y daba la compra por revisada sin factura)
     let docs: { pack: string; list: { id: string; file_type?: string; filename?: string }[] } | null = null;
-    for (const pack of [...o.ids].reverse()) {
+    for (const pack of o.ids) {
       const r = await fetch(`${API}/packs/${pack}/fiscal_documents`, { headers: { authorization: `Bearer ${t.token}` }, cache: "no-store" });
-      if (r.status === 404) continue;
-      if (!r.ok) break;
+      if (r.status === 404 || r.status === 400 || r.status === 403) continue;
+      if (!r.ok) continue;
       const j = await r.json().catch(() => ({}));
-      docs = { pack, list: j.fiscal_documents ?? [] };
-      if (docs.list.length) break; // en una compra con varias órdenes la factura puede estar en cualquiera
+      const list = j.fiscal_documents ?? [];
+      if (!docs || list.length) docs = { pack, list };
+      if (list.length) break;
     }
-    if (!docs) { done.push(o.id); continue; }
+    if (!docs) { checked.push(o.id); continue; } // sin respuesta útil: se vuelve a mirar en 12 h (a los 45 días se deja)
     if (!docs.list.length) { checked.push(o.id); continue; } // el vendedor todavía no la subió: se vuelve a mirar en 12 horas
     // la factura (no notas de crédito ni otros papeles): la primera PDF
     const d = docs.list.find((x) => !x.file_type || /pdf/i.test(x.file_type) || /\.pdf$/i.test(x.filename ?? "")) ?? docs.list[0];

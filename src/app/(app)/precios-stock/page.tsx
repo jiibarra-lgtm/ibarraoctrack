@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BellRing, CalendarClock, Download, PackageMinus, TrendingDown, TrendingUp } from "lucide-react";
+import { BellRing, CalendarClock, Download, Table2, PackageMinus, TrendingDown, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { advise } from "@/lib/price-advice";
 import { requireOrg } from "@/lib/session";
@@ -62,7 +62,7 @@ export default async function PreciosStockPage() {
   return (
     <>
       <PageHeader title="Precios y stock" description="Plazos de actualización de precios e incremento de stock de tus convenios marco, leídos de los avisos del BAC, y qué renglones conviene tocar."
-        actions={<Button asChild><a href="/api/precios/export" download><Download /> Exportar a Excel</a></Button>} />
+        actions={<><Button asChild variant="secondary"><a href="/api/precios/export" download><Download /> Excel</a></Button><Button asChild><Link href="/precios-stock/planilla"><Table2 /> Ver planilla</Link></Button></>} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={CalendarClock} label="Abiertas ahora" value={String(openNow.filter((w) => w.kind === "precios").length)} sub={openNow.length ? openNow.filter((w) => w.kind === "precios").map((w) => label(w.contract_number, w.contract_name)).join(", ") || "solo stock" : "ninguna ventana abierta"} tone={openNow.length ? "warn" : undefined} />

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { extraCost, type LabelPrefs, type ProfitRules } from "@/lib/ml/prefs";
-import { saveLabelPrefs, saveProfitRules } from "./actions";
+import { requestTestPrint, saveLabelPrefs, saveProfitRules } from "./actions";
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
@@ -55,6 +55,14 @@ function PrinterAgent({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
   const [busy, setBusy] = React.useState(false);
   const [now] = React.useState(() => Date.now());
   const alive = agent?.last_seen_at && now - Date.parse(agent.last_seen_at) < 15 * 60_000;
+  const [testing, setTesting] = React.useState(false);
+  const test = async () => {
+    setTesting(true);
+    const r = await requestTestPrint().catch(() => ({ ok: false as const, error: "No se pudo pedir" }));
+    setTesting(false);
+    if (r.ok) toast.success("Listo: la hoja de prueba sale en la próxima revisión del programa (hasta 1 minuto)");
+    else toast.error(r.error);
+  };
   const get = () => {
     if (agent && !window.confirm("Si bajás el programa de nuevo, el de la otra PC deja de andar (hay que instalarlo de nuevo ahí). ¿Seguimos?")) return;
     setBusy(true);
@@ -73,7 +81,10 @@ function PrinterAgent({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
           <span className="text-fg-muted">{agent.pc ? `${agent.pc} · ` : ""}revisó {ago(agent.last_seen_at)}{agent.last_printed_at ? ` · última impresión ${ago(agent.last_printed_at)}` : ""} · {agent.printed_total} impresas</span>
         </p>
       ) : agent ? <p className="text-fg-muted">Instalador generado {ago(agent.created_at)}, todavía no se conectó ninguna PC.</p> : null}
-      {canEdit && <Button type="button" variant="secondary" size="sm" loading={busy} onClick={get}>{agent ? "Bajar programa de nuevo" : "Bajar programa para Windows"}</Button>}
+      <div className="flex flex-wrap gap-2">
+        {canEdit && agent?.last_seen_at && <Button type="button" size="sm" loading={testing} onClick={test}>Imprimir hoja de prueba</Button>}
+        {canEdit && <Button type="button" variant="secondary" size="sm" loading={busy} onClick={get}>{agent ? "Bajar programa de nuevo" : "Bajar programa para Windows"}</Button>}
+      </div>
       <ol className="list-decimal space-y-0.5 pl-4 text-xs text-fg-muted">
         <li>Abrí <b>Instalar etiquetas ML.exe</b> en la PC que tiene la impresora (anda en Windows 7 en adelante; si Windows avisa, “Más información” → “Ejecutar de todas formas”). Al terminar te muestra un cartel de “Listo”.</li>
         <li>Imprime en la <b>impresora predeterminada</b> de Windows, con el diseño de hoja de acá abajo.</li>

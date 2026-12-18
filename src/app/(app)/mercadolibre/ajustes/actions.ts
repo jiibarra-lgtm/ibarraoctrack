@@ -24,3 +24,11 @@ export async function saveProfitRules(r: ProfitRules): Promise<R> {
   return save({ profit_rules: v });
 }
 
+
+/** Pide al programa de la PC una hoja de prueba (envío 0): sale en la próxima revisión. */
+export async function requestTestPrint(): Promise<R> {
+  const s = await requireOrg();
+  if (!canWrite(s.org.role)) return { ok: false, error: "No tenés permiso" };
+  const { error } = await s.supabase.from("ml_label_prints").upsert({ org_id: s.org.org_id, shipment_id: 0, downloaded_at: new Date().toISOString(), printed_at: null });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}

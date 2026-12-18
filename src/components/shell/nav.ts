@@ -60,6 +60,7 @@ export const NAV: NavGroup[] = [
         tabs: [
           { href: "/compras", label: "Compras", simple: true },
           { href: "/precios-proveedores", label: "Precios de proveedores", simple: true },
+          { href: "/precios-sanchez", label: "Precios Sánchez", simple: true },
           { href: "/stock", label: "Stock", simple: true },
         ],
       },

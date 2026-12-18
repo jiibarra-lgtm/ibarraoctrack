@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type TenderItem = { n: string; codigo: string | null; desc: string; cant: string; um: string | null; pmax: string | null; pmin: string | null };
-export type TenderDetail = { campos?: Record<string, string>; garantias?: { tipo: string; aplica: string | null; pct: string | null }[]; rubros?: string[] };
+export type TenderDetail = { campos?: Record<string, string>; garantias?: { tipo: string; aplica: string | null; pct: string | null }[]; rubros?: string[]; estado?: string | null; sin_acceso?: boolean };
 
 /** Los datos del pliego que más importan para decidir, en este orden. */
 const KEY_FIELDS: [string, string][] = [
@@ -29,6 +29,9 @@ export function TenderDetailPanel({ detail, items, at }: { detail: TenderDetail 
   const [open, setOpen] = React.useState(false);
   const [all, setAll] = React.useState(false);
   if (!detail && !items) return null;
+  if (detail?.sin_acceso && !items?.length) {
+    return <p className="col-span-full text-xs text-fg-muted">BAC: <b>{detail.estado ?? "sin acceso"}</b> · el pliego ya no se puede ver desde tu usuario (pasa cuando el proceso está en apertura o cerrado).</p>;
+  }
   const c = detail?.campos ?? {};
   const rows = items ?? [];
   const units = rows.reduce((a, it) => a + (Number(String(it.cant).replace(/\./g, "").replace(",", ".")) || 0), 0);
@@ -40,6 +43,7 @@ export function TenderDetailPanel({ detail, items, at }: { detail: TenderDetail 
         <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
         {open ? "Ocultar detalle" : `Ver detalle del pliego · ${rows.length} renglón${rows.length === 1 ? "" : "es"}`}
       </button>
+      {detail?.estado && <span className="ml-2 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-fg-muted">BAC: {detail.estado}</span>}
       {open && (
         <div className="mt-2 space-y-4 rounded-xl border border-card-border bg-field/40 p-3 sm:p-4">
           <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2 lg:grid-cols-3">

@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["sharp", "unpdf", "tesseract.js", "tesseract.js-core", "@napi-rs/canvas"],
   // El OCR lee el idioma y el motor WASM desde node_modules en tiempo de ejecución
   outputFileTracingIncludes: {
+    // agente de impresión de etiquetas (Windows 7+): se le pegan la dirección y el token al bajarlo
+    "/api/ml/etiquetas/agente/descarga": ["./tools/etiquetas-agente/dist/etiquetas-ml.exe"],
     "/api/import/\\[id\\]/process": [
       "./node_modules/@tesseract.js-data/spa/4.0.0_best_int/**",
       "./node_modules/tesseract.js/src/**/*",

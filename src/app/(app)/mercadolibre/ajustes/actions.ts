@@ -24,19 +24,3 @@ export async function saveProfitRules(r: ProfitRules): Promise<R> {
   return save({ profit_rules: v });
 }
 
-/** Genera el instalador del agente de impresión (Windows). Cada vez que se genera, el anterior deja de andar. */
-export async function printerInstallerAction(): Promise<{ ok: true; name: string; content: string } | { ok: false; error: string }> {
-  const s = await requireOrg();
-  if (s.org.role !== "admin") return { ok: false, error: "Sólo un administrador puede generar el instalador" };
-  const { randomBytes, createHash } = await import("node:crypto");
-  const token = randomBytes(32).toString("hex");
-  const { error } = await s.supabase.rpc("ml_printer_set", { p_org: s.org.org_id, p_hash: createHash("sha256").update(token, "utf8").digest("hex") });
-  if (error) return { ok: false, error: error.message };
-  const { headers } = await import("next/headers");
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "ibarraoctrack.vercel.app";
-  const base = host.includes("localhost") ? "https://ibarraoctrack.vercel.app" : `https://${host}`;
-  const { printerInstaller } = await import("@/lib/ml/printer-agent");
-  revalidatePath("/mercadolibre/ajustes");
-  return { ok: true, name: "Instalar etiquetas ML.cmd", content: printerInstaller(base, token) };
-}

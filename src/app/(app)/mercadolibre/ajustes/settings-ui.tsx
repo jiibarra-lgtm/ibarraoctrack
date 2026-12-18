@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { extraCost, type LabelPrefs, type ProfitRules } from "@/lib/ml/prefs";
-import { printerInstallerAction, saveLabelPrefs, saveProfitRules } from "./actions";
+import { saveLabelPrefs, saveProfitRules } from "./actions";
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
@@ -55,17 +55,13 @@ function PrinterAgent({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
   const [busy, setBusy] = React.useState(false);
   const [now] = React.useState(() => Date.now());
   const alive = agent?.last_seen_at && now - Date.parse(agent.last_seen_at) < 15 * 60_000;
-  const get = async () => {
-    if (agent && !window.confirm("Si generás un instalador nuevo, el de la otra PC deja de andar (hay que instalarlo de nuevo ahí). ¿Seguimos?")) return;
+  const get = () => {
+    if (agent && !window.confirm("Si bajás el programa de nuevo, el de la otra PC deja de andar (hay que instalarlo de nuevo ahí). ¿Seguimos?")) return;
     setBusy(true);
-    const r = await printerInstallerAction().catch(() => ({ ok: false as const, error: "No se pudo generar" }));
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error);
-    const url = URL.createObjectURL(new Blob([r.content], { type: "application/octet-stream" }));
     const a = document.createElement("a");
-    a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    toast.success("Instalador descargado: abrilo en la PC de las etiquetas");
+    a.href = "/api/ml/etiquetas/agente/descarga"; a.download = "Instalar etiquetas ML.exe";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => { setBusy(false); toast.success("Programa descargado: abrilo en la PC de las etiquetas"); }, 2500);
   };
   return (
     <div className="space-y-2 text-sm">
@@ -77,9 +73,9 @@ function PrinterAgent({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
           <span className="text-fg-muted">{agent.pc ? `${agent.pc} · ` : ""}revisó {ago(agent.last_seen_at)}{agent.last_printed_at ? ` · última impresión ${ago(agent.last_printed_at)}` : ""} · {agent.printed_total} impresas</span>
         </p>
       ) : agent ? <p className="text-fg-muted">Instalador generado {ago(agent.created_at)}, todavía no se conectó ninguna PC.</p> : null}
-      {canEdit && <Button type="button" variant="secondary" size="sm" loading={busy} onClick={get}>{agent ? "Bajar instalador de nuevo" : "Bajar instalador para Windows"}</Button>}
+      {canEdit && <Button type="button" variant="secondary" size="sm" loading={busy} onClick={get}>{agent ? "Bajar programa de nuevo" : "Bajar programa para Windows"}</Button>}
       <ol className="list-decimal space-y-0.5 pl-4 text-xs text-fg-muted">
-        <li>Abrí el archivo <b>Instalar etiquetas ML</b> en la PC que tiene la impresora (si Windows avisa, “Más información” → “Ejecutar de todas formas”).</li>
+        <li>Abrí <b>Instalar etiquetas ML.exe</b> en la PC que tiene la impresora (anda en Windows 7 en adelante; si Windows avisa, “Más información” → “Ejecutar de todas formas”). Al terminar te muestra un cartel de “Listo”.</li>
         <li>Imprime en la <b>impresora predeterminada</b> de Windows, con el diseño de hoja de acá abajo.</li>
         <li>Si en esa PC usabas Chrome con la pestaña de etiquetas, cerrala: si no, salen dos veces.</li>
       </ol>

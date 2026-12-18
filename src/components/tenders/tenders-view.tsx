@@ -7,19 +7,20 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { formatDate, todayISO } from "@/lib/format";
 import { processType, rubroOf, RUBRO_LABEL, RUBROS, type RubroKey } from "@/lib/rubros";
 import { cn } from "@/lib/utils";
+import { TenderStatusSelect } from "./status-select";
 
 /** Fecha ISO desplazada `days` días desde hoy. */
 function shiftDays(days: number) {
   return new Date(Date.now() + days * 864e5).toISOString();
 }
 
-type Pub = { id: string; source: string; process_number: string; unit_code: string | null; unit_name: string | null; title: string | null; opening_date: string | null; received_at: string | null };
+type Pub = { id: string; source: string; process_number: string; unit_code: string | null; unit_name: string | null; title: string | null; opening_date: string | null; received_at: string | null; my_status?: string | null };
 
 export async function TendersView({ sb, orgId, source, params }: {
-  sb: SupabaseClient; orgId: string; source: "bac" | "comprar"; params: { rubro?: string; tipo?: string; q?: string; ver?: string };
+  sb: SupabaseClient; orgId: string; source: "bac" | "comprar"; params: { rubro?: string; tipo?: string; q?: string; ver?: string; estado?: string };
 }) {
   const base = source === "bac" ? "/licitaciones" : "/licitaciones/comprar";
-  const { rubro = "", tipo = "", q = "", ver = "abiertas" } = params;
+  const { rubro = "", tipo = "", q = "", ver = "abiertas", estado = "" } = params;
   const { data } = await sb.from("bac_publications").select("*").eq("org_id", orgId).eq("source", source)
     .order("received_at", { ascending: false }).limit(3000);
   const today = todayISO();
@@ -32,12 +33,13 @@ export async function TendersView({ sb, orgId, source, params }: {
   const rows = scoped
     .filter((p) => !rubro || p.rubro === rubro)
     .filter((p) => !tipo || p.type.code === tipo)
+    .filter((p) => !estado || (estado === "sin" ? !p.my_status : p.my_status === estado))
     .filter((p) => !needle || [p.process_number, p.title, p.unit_name].some((x) => x?.toLowerCase().includes(needle)));
   const counts = new Map<RubroKey, number>();
   scoped.forEach((p) => counts.set(p.rubro, (counts.get(p.rubro) ?? 0) + 1));
   const types = [...new Map(scoped.map((p) => [p.type.code, p.type.label])).entries()];
   const href = (over: Record<string, string>) => {
-    const p = new URLSearchParams({ ...(rubro ? { rubro } : {}), ...(tipo ? { tipo } : {}), ...(q ? { q } : {}), ...(ver !== "abiertas" ? { ver } : {}), ...over });
+    const p = new URLSearchParams({ ...(rubro ? { rubro } : {}), ...(tipo ? { tipo } : {}), ...(q ? { q } : {}), ...(ver !== "abiertas" ? { ver } : {}), ...(estado ? { estado } : {}), ...over });
     [...p.entries()].forEach(([k, v]) => { if (!v) p.delete(k); });
     return `${base}${p.toString() ? `?${p}` : ""}`;
   };
@@ -70,6 +72,7 @@ export async function TendersView({ sb, orgId, source, params }: {
               {rubro && <input type="hidden" name="rubro" value={rubro} />}
               {tipo && <input type="hidden" name="tipo" value={tipo} />}
               {ver !== "abiertas" && <input type="hidden" name="ver" value={ver} />}
+              {estado && <input type="hidden" name="estado" value={estado} />}
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
               <input name="q" defaultValue={q} placeholder="Buscar proceso, producto, organismo…" className="h-9 w-full rounded-full border border-card-border bg-field pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
             </form>
@@ -79,6 +82,13 @@ export async function TendersView({ sb, orgId, source, params }: {
             {[...RUBROS.map((r) => r.key), "otros" as const].filter((k) => counts.get(k)).map((k) => (
               <Link key={k} href={href({ rubro: k })} className={chip(rubro === k)}>{RUBRO_LABEL[k]} · {counts.get(k)}</Link>
             ))}
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            <Link href={href({ estado: "" })} className={chip(!estado)}>Todas</Link>
+            {([["sin", "Sin hacer"], ["preparando", "Preparando"], ["presentada", "Ya la hice"], ["no_participo", "No me presento"]] as const).map(([k, l]) => {
+              const n = scoped.filter((p) => (k === "sin" ? !p.my_status : p.my_status === k)).length;
+              return <Link key={k} href={href({ estado: k })} className={chip(estado === k)}>{l} · {n}</Link>;
+            })}
           </div>
           {types.length > 1 && (
             <div className="flex gap-1.5 overflow-x-auto pb-0.5">
@@ -93,7 +103,7 @@ export async function TendersView({ sb, orgId, source, params }: {
         ) : (
           <ul className="divide-y divide-border">
             {rows.map((p) => (
-              <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[210px_minmax(0,1fr)_200px_110px] sm:items-center sm:px-5">
+              <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[210px_minmax(0,1fr)_200px_110px_150px] sm:items-center sm:px-5">
                 <div className="flex items-center gap-1 font-mono text-sm font-semibold">{p.process_number}<CopyButton value={p.process_number} /></div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">
                   <p className="text-sm leading-snug">{p.title ?? "—"}</p>
@@ -109,6 +119,7 @@ export async function TendersView({ sb, orgId, source, params }: {
                     : <p className="tabular text-fg-subtle">{formatDate(p.received_at)}</p>}
                   <Link href={`/correos?q=${encodeURIComponent(p.process_number)}`} className="text-brand hover:underline">ver mail</Link>
                 </div>
+                <div className="col-span-2 sm:col-span-1"><TenderStatusSelect key={`${p.id}-${p.my_status ?? ""}`} id={p.id} value={p.my_status ?? null} /></div>
               </li>
             ))}
           </ul>

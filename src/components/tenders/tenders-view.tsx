@@ -8,13 +8,14 @@ import { formatDate, todayISO } from "@/lib/format";
 import { processType, rubroOf, RUBRO_LABEL, RUBROS, type RubroKey } from "@/lib/rubros";
 import { cn } from "@/lib/utils";
 import { TenderStatusSelect } from "./status-select";
+import { TenderDetailPanel, type TenderDetail, type TenderItem } from "./tender-detail";
 
 /** Fecha ISO desplazada `days` días desde hoy. */
 function shiftDays(days: number) {
   return new Date(Date.now() + days * 864e5).toISOString();
 }
 
-type Pub = { id: string; source: string; process_number: string; unit_code: string | null; unit_name: string | null; title: string | null; opening_date: string | null; received_at: string | null; my_status?: string | null };
+type Pub = { id: string; source: string; process_number: string; unit_code: string | null; unit_name: string | null; title: string | null; opening_date: string | null; received_at: string | null; my_status?: string | null; detail?: TenderDetail | null; items?: TenderItem[] | null; detail_at?: string | null };
 
 export async function TendersView({ sb, orgId, source, params }: {
   sb: SupabaseClient; orgId: string; source: "bac" | "comprar"; params: { rubro?: string; tipo?: string; q?: string; ver?: string; estado?: string };
@@ -120,6 +121,7 @@ export async function TendersView({ sb, orgId, source, params }: {
                   <Link href={`/correos?q=${encodeURIComponent(p.process_number)}`} className="text-brand hover:underline">ver mail</Link>
                 </div>
                 <div className="col-span-2 sm:col-span-1"><TenderStatusSelect key={`${p.id}-${p.my_status ?? ""}`} id={p.id} value={p.my_status ?? null} /></div>
+                {(p.detail || p.items) && <TenderDetailPanel detail={p.detail ?? null} items={p.items ?? null} at={p.detail_at ?? null} />}
               </li>
             ))}
           </ul>

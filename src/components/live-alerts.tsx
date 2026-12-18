@@ -3,21 +3,9 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { liveAlerts } from "@/lib/live-alerts-actions";
+import { playFor } from "@/lib/sounds";
 
 const EVERY = 30_000;
-
-/** Un "ding" corto (sin archivos): sólo suena si el navegador lo permite (después de haber tocado la página). */
-function ding() {
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = "sine"; o.frequency.setValueAtTime(880, ctx.currentTime); o.frequency.setValueAtTime(1320, ctx.currentTime + 0.12);
-    g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);
-    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.55);
-    o.onended = () => ctx.close().catch(() => null);
-  } catch { /* sin sonido */ }
-}
 
 /**
  * Mientras el sistema está abierto, revisa cada 30 s si entró una venta, pregunta o reclamo de Mercado Libre
@@ -38,7 +26,8 @@ export function LiveAlerts() {
         const fresh = r.alerts.filter((a) => !seen.current.has(a.id));
         if (!fresh.length) return;
         fresh.forEach((a) => seen.current.add(a.id));
-        ding();
+        // un solo sonido por vuelta: el más importante (reclamo > venta > pregunta)
+        playFor(fresh.find((a) => a.kind === "reclamo")?.kind ?? fresh.find((a) => a.kind === "venta")?.kind ?? fresh[0].kind);
         for (const a of fresh) {
           const url = a.url ?? "/mercadolibre/panel";
           toast(a.title, {

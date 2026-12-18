@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { extraCost, type LabelPrefs, type ProfitRules } from "@/lib/ml/prefs";
-import { saveLabelPrefs, saveProfitRules } from "./actions";
+import { printerInstallerAction, saveLabelPrefs, saveProfitRules } from "./actions";
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
@@ -44,7 +44,50 @@ function Num({ value, onChange, suffix, prefix }: { value: number; onChange: (v:
   );
 }
 
-export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEdit: boolean }) {
+type Agent = { created_at: string; last_seen_at: string | null; last_printed_at: string | null; printed_total: number; pc: string | null } | null;
+const ago = (iso: string) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 2 ? "recién" : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`;
+};
+
+/** Agente de impresión: estado y botón para bajar el instalador de Windows. */
+function PrinterAgent({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
+  const [busy, setBusy] = React.useState(false);
+  const [now] = React.useState(() => Date.now());
+  const alive = agent?.last_seen_at && now - Date.parse(agent.last_seen_at) < 15 * 60_000;
+  const get = async () => {
+    if (agent && !window.confirm("Si generás un instalador nuevo, el de la otra PC deja de andar (hay que instalarlo de nuevo ahí). ¿Seguimos?")) return;
+    setBusy(true);
+    const r = await printerInstallerAction().catch(() => ({ ok: false as const, error: "No se pudo generar" }));
+    setBusy(false);
+    if (!r.ok) return toast.error(r.error);
+    const url = URL.createObjectURL(new Blob([r.content], { type: "application/octet-stream" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast.success("Instalador descargado: abrilo en la PC de las etiquetas");
+  };
+  return (
+    <div className="space-y-2 text-sm">
+      {agent?.last_seen_at ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium", alive ? "bg-accent-soft text-accent" : "bg-warn-soft text-warn")}>
+            <span className={cn("size-1.5 rounded-full", alive ? "bg-accent" : "bg-warn")} />{alive ? "Andando" : "Sin señal"}
+          </span>
+          <span className="text-fg-muted">{agent.pc ? `${agent.pc} · ` : ""}revisó {ago(agent.last_seen_at)}{agent.last_printed_at ? ` · última impresión ${ago(agent.last_printed_at)}` : ""} · {agent.printed_total} impresas</span>
+        </p>
+      ) : agent ? <p className="text-fg-muted">Instalador generado {ago(agent.created_at)}, todavía no se conectó ninguna PC.</p> : null}
+      {canEdit && <Button type="button" variant="secondary" size="sm" loading={busy} onClick={get}>{agent ? "Bajar instalador de nuevo" : "Bajar instalador para Windows"}</Button>}
+      <ol className="list-decimal space-y-0.5 pl-4 text-xs text-fg-muted">
+        <li>Abrí el archivo <b>Instalar etiquetas ML</b> en la PC que tiene la impresora (si Windows avisa, “Más información” → “Ejecutar de todas formas”).</li>
+        <li>Imprime en la <b>impresora predeterminada</b> de Windows, con el diseño de hoja de acá abajo.</li>
+        <li>Si en esa PC usabas Chrome con la pestaña de etiquetas, cerrala: si no, salen dos veces.</li>
+      </ol>
+    </div>
+  );
+}
+
+export function LabelSettings({ initial, canEdit, agent = null }: { initial: LabelPrefs; canEdit: boolean; agent?: Agent }) {
   const [p, setP] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
   const set = <K extends keyof LabelPrefs>(k: K, v: LabelPrefs[K]) => setP({ ...p, [k]: v });
@@ -109,7 +152,10 @@ export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEd
             )}
           </div>
         </Row>
-        <Row label="Impresión automática" hint="La pestaña “Etiquetas ML” que queda abierta en la PC.">
+        <Row label="Impresora sin Chrome" hint="Un programita en la PC del depósito que imprime solo cada venta. Arranca al prender la PC; no hay que abrir nada.">
+          <PrinterAgent agent={agent} canEdit={canEdit} />
+        </Row>
+        <Row label="Impresión automática" hint="Cada cuánto revisa y en qué horario (vale para el programita y para la pestaña de Chrome).">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-fg-muted">Revisar cada</span>
             <select value={p.every} onChange={(e) => set("every", Number(e.target.value))} className="h-9 rounded-lg border border-card-border bg-field px-2">{[1, 2, 5, 10].map((n) => <option key={n} value={n}>{n} min</option>)}</select>
@@ -120,7 +166,7 @@ export function LabelSettings({ initial, canEdit }: { initial: LabelPrefs; canEd
           </div>
           <div className="mt-2 flex flex-wrap gap-3 text-xs">
             <a href="/imprimir/etiquetas?vista=1" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Ver cómo queda la hoja</a>
-            <a href="/imprimir/etiquetas?auto=1" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Abrir impresión automática</a>
+            <a href="/imprimir/etiquetas?auto=1" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Abrir impresión automática en Chrome</a>
           </div>
         </Row>
         {canEdit && <div className="pt-3"><Button onClick={go} loading={busy}>Guardar</Button></div>}

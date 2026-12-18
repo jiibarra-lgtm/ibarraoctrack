@@ -9,13 +9,16 @@ export const dynamic = "force-dynamic";
 
 export default async function MlSettings() {
   const { sb, org, edit } = await mlPage();
-  const { data } = await sb.from("ml_settings").select("label_prefs, profit_rules").eq("org_id", org).maybeSingle();
+  const [{ data }, { data: agent }] = await Promise.all([
+    sb.from("ml_settings").select("label_prefs, profit_rules").eq("org_id", org).maybeSingle(),
+    sb.from("ml_printer_tokens").select("created_at, last_seen_at, last_printed_at, printed_total, pc").eq("org_id", org).maybeSingle(),
+  ]);
   return (
     <>
       <PageHeader title="Ajustes" description="Cómo se imprimen las etiquetas y cómo se calcula tu ganancia real en Mercado Libre." />
       <div className="grid gap-5 xl:grid-cols-2">
         <ProfitSettings initial={profitRules(data?.profit_rules)} canEdit={edit} />
-        <LabelSettings initial={labelPrefs(data?.label_prefs)} canEdit={edit} />
+        <LabelSettings initial={labelPrefs(data?.label_prefs)} canEdit={edit} agent={agent ?? null} />
       </div>
     </>
   );

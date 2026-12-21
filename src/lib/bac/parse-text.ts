@@ -176,6 +176,9 @@ export function validCuit(cuit: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+const TEL_ONE = String.raw`(?:\+54\s*9?\s*)?(?:\(?0?11\)?[\s-]*)?(?:15[\s-]*)?(?:\d{4}[\s-]*\d{4}|\d{8,11})`;
+const RE_TEL_END = new RegExp(String.raw`(?:^|\s)(${TEL_ONE}(?:\s*\/\s*(?:${TEL_ONE}|\d{3,4}))*(?:\s*int\.?\s*\d{1,5}(?:\s*\/\s*\d{1,5})?)?)$`, "i");
+
 export function parseBacText(raw: string): ExtractedOrder {
   const text = raw.replace(/\r\n/g, "\n").replace(/ /g, " ")
     // OCR: códigos de catálogo con coma en vez de punto ("18.10.003,0004.8")
@@ -323,20 +326,29 @@ export function parseBacText(raw: string): ExtractedOrder {
           if (k >= 0) review.splice(k, 1);
         }
       }
-      const flatSeg = seg.replace(/\s+/g, " ");
+      // la tabla se repite en cada página: se corta el encabezado repetido y el "renglón opción" de la fila siguiente
+      const flatSeg = seg.replace(/\s+/g, " ").split(/Rengl[oó]n Opci[oó]n C[oó]digo/i)[0].replace(/\s+\d{1,4}\s+\d{1,2}\s*$/, "");
       const plazo = /Durante\s+l[oa]s?\s+\d+\s+a\s+partir\s+de\s+D[ií]as\s+(?:h[áa]biles|corridos)/i.exec(flatSeg);
       if (plazo) target.delivery_term = clean(plazo[0]);
-      const ph = /(?<![\d.,])(\d{8,10})(?![\d.,])/.exec(seg);
-      if (ph) target.delivery_phone = ph[1];
-      // Dirección: entre la cantidad ("15,00") y el teléfono o el plazo ("Durante los …")
-      const addr = /(?<![\d.,])\d[\d.]*,\d{2}\s+(.+?)\s+(?:\d{8,10}\s+)?(?=Durante\s+l[oa]s?\s+\d)/i.exec(flatSeg);
+      // Dirección y teléfono: entre la cantidad ("15,00") y el plazo ("Durante los …"); el teléfono es el final sólo numérico
+      // (la última cantidad antes del plazo: la descripción puede traer números con coma)
+      const addr = /^.*(?<![\d.,])\d[\d.]*,\d{2}\s+(.+?)\s*(?=Durante\s+l[oa]s?\s+\d)/i.exec(flatSeg);
       if (addr) {
-        const a = clean(addr[1].replace(/\s+\d{8,10}$/, ""));
+        let a = clean(addr[1]).replace(/[\s,;:]+$/, "");
+        // teléfono al final: 4339-1900, 46304760, 11 3007-1515, (011) 5741-2518/ (011) 3285-5357, 48623038 int 216
+        const tel = RE_TEL_END.exec(a);
+        if (tel) {
+          target.delivery_phone = tel[1].replace(/\s+/g, " ").trim();
+          a = a.slice(0, tel.index).replace(/[\s,;:-]+$/, "").replace(/\b(?:CEL|TEL|TE)\.?:?$/i, "").trim();
+        }
         if (a.length >= 4 && a.length <= 200 && /[a-z]/i.test(a)) target.delivery_address = a;
+      } else {
+        const ph = /(?<![\d.,])(\d{8,11})(?![\d.,])/.exec(flatSeg);
+        if (ph) target.delivery_phone = ph[1];
       }
       // Observaciones: lo que sigue al plazo (horarios, depósito, quién recibe)
       if (plazo) {
-        const rest = clean(flatSeg.slice(flatSeg.indexOf(plazo[0]) + plazo[0].length).replace(/\bVer m[aá]s\b.*$/i, ""));
+        const rest = clean(flatSeg.slice(flatSeg.indexOf(plazo[0]) + plazo[0].length).replace(/\b(?:Ver m[aá]s|Anexos Ingresados|Buenos Aires Ciudad Direcci[oó]n General)\b.*$/i, ""));
         if (rest.length >= 3) target.delivery_notes = rest.slice(0, 500);
       }
     });

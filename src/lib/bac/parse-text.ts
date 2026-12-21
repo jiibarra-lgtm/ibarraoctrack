@@ -323,11 +323,26 @@ export function parseBacText(raw: string): ExtractedOrder {
           if (k >= 0) review.splice(k, 1);
         }
       }
-      const plazo = /Durante\s+l[oa]s?\s+\d+\s+a\s+partir\s+de\s+D[ií]as\s+(?:h[áa]biles|corridos)/i.exec(seg.replace(/\s+/g, " "));
+      const flatSeg = seg.replace(/\s+/g, " ");
+      const plazo = /Durante\s+l[oa]s?\s+\d+\s+a\s+partir\s+de\s+D[ií]as\s+(?:h[áa]biles|corridos)/i.exec(flatSeg);
       if (plazo) target.delivery_term = clean(plazo[0]);
       const ph = /(?<![\d.,])(\d{8,10})(?![\d.,])/.exec(seg);
       if (ph) target.delivery_phone = ph[1];
+      // Dirección: entre la cantidad ("15,00") y el teléfono o el plazo ("Durante los …")
+      const addr = /(?<![\d.,])\d[\d.]*,\d{2}\s+(.+?)\s+(?:\d{8,10}\s+)?(?=Durante\s+l[oa]s?\s+\d)/i.exec(flatSeg);
+      if (addr) {
+        const a = clean(addr[1].replace(/\s+\d{8,10}$/, ""));
+        if (a.length >= 4 && a.length <= 200 && /[a-z]/i.test(a)) target.delivery_address = a;
+      }
+      // Observaciones: lo que sigue al plazo (horarios, depósito, quién recibe)
+      if (plazo) {
+        const rest = clean(flatSeg.slice(flatSeg.indexOf(plazo[0]) + plazo[0].length).replace(/\bVer m[aá]s\b.*$/i, ""));
+        if (rest.length >= 3) target.delivery_notes = rest.slice(0, 500);
+      }
     });
+    // Lugar de entrega de la orden: la dirección de los renglones (si hay varias distintas, todas)
+    const places = [...new Set(o.items!.map((it) => it.delivery_address).filter(Boolean))] as string[];
+    if (places.length) o.delivery_place = places.join(" / ").slice(0, 500);
     const first = o.items![0];
     if (first?.delivery_term) {
       o.delivery_term_text = first.delivery_term;

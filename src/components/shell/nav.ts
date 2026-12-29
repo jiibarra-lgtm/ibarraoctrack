@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileText, Truck, ShoppingCart, Receipt, Landmark, Package, TrendingUp, Bell, Settings,
-  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, ScrollText, Calculator, type LucideIcon,
+  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, ScrollText, Calculator, ListOrdered, type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -54,6 +54,9 @@ export const NAV: NavGroup[] = [
       },
       {
         href: "/lugares", label: "Lugares", icon: FolderOpen, simple: true,
+      },
+      {
+        href: "/renglones", label: "Conglomerado de renglones", icon: ListOrdered, simple: true,
       },
       {
         href: "/compras", label: "Compras y stock", icon: ShoppingCart, simple: true,

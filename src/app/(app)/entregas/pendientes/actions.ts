@@ -72,3 +72,42 @@ export async function addOrderToBoard(poId: string): Promise<R> {
   done();
   return { ok: true };
 }
+
+export type OrderLookup =
+  | { ok: true; number: string; place: string; address: string; lines: { qty: string; product: string }[]; allDelivered: boolean }
+  | { ok: false; error: string };
+
+/** Con el número de OC trae a dónde va, la dirección y lo que falta entregar de cada renglón (para completar una entrega nueva). */
+export async function lookupOrderForBoard(raw: string): Promise<OrderLookup> {
+  const s = await requireOrg();
+  if (!can(s.org.role)) return { ok: false, error: "No permitido" };
+  const oc = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (!/^\d{1,5}-\d{1,7}-OC\d{2}$/.test(oc)) return { ok: false, error: "Poné el número completo, ej.: 431-23017-OC26" };
+  const { data: po } = await s.supabase.from("purchase_orders_overview").select("id, bac_number, customer_name, dependencia, delivery_place")
+    .eq("org_id", s.org.org_id).eq("bac_number", oc).maybeSingle();
+  if (!po) return { ok: false, error: `La OC ${oc} no está cargada en el sistema. Subila en Importar OC.` };
+  const { data: items } = await s.supabase.from("purchase_order_items")
+    .select("id, quantity, unit, description_normalized, description_original, line_number, delivery_address")
+    .eq("purchase_order_id", po.id).order("line_number").limit(60);
+  const ids = (items ?? []).map((i) => i.id);
+  const { data: given } = ids.length
+    ? await s.supabase.from("delivery_items").select("purchase_order_item_id, quantity, deliveries!inner(status)")
+      .in("purchase_order_item_id", ids).not("deliveries.status", "in", "(cancelada,rechazada)")
+    : { data: [] };
+  const done = new Map<string, number>();
+  for (const g of (given ?? []) as { purchase_order_item_id: string; quantity: number }[]) done.set(g.purchase_order_item_id, (done.get(g.purchase_order_item_id) ?? 0) + Number(g.quantity));
+  const short = (d: string) => d.split(/[·(]| \. | Modelo:/)[0].replace(/\s+/g, " ").trim().slice(0, 120);
+  const all = (items ?? []).map((i) => ({ left: Math.max(0, Number(i.quantity) - (done.get(i.id) ?? 0)), i }));
+  const pending = all.filter((x) => x.left > 0);
+  const lines = (pending.length ? pending : all).map(({ left, i }) => ({
+    qty: (pending.length ? left : Number(i.quantity)).toLocaleString("es-AR"),
+    product: short(String(i.description_normalized || i.description_original)),
+  }));
+  const addresses = [...new Set((items ?? []).map((i) => i.delivery_address).filter(Boolean) as string[])];
+  return {
+    ok: true, number: oc,
+    place: String(po.dependencia || po.customer_name || "").slice(0, 200),
+    address: (addresses.join(" / ") || po.delivery_place || "").slice(0, 300),
+    lines, allDelivered: !pending.length && all.length > 0,
+  };
+}

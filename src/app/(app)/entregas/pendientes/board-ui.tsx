@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, MapPin, Pencil, Plus, Search, Trash2, Undo2 } from "lucide-react";
+import { Check, Loader2, MapPin, Pencil, Plus, Search, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlays";
 import { Badge, Input } from "@/components/ui/primitives";
@@ -13,7 +13,7 @@ import { CopyButton } from "@/components/copy-button";
 import { RemindMeButton } from "@/components/reminders";
 import { cn } from "@/lib/utils";
 import { lineQty, type DeliveryLine } from "@/lib/delivery-items";
-import { addOrderToBoard, deleteBoardItem, saveBoardItem, setBoardStatus } from "./actions";
+import { addOrderToBoard, deleteBoardItem, lookupOrderForBoard, saveBoardItem, setBoardStatus } from "./actions";
 
 export type BoardOrder = { id: string; number: string; customer: string | null; delivered_pct: number | null; status: string; due_date: string | null };
 export type BoardItem = {
@@ -144,9 +144,25 @@ export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { it
   const [askDel, setAskDel] = React.useState(false);
   const setOpen = (v: boolean) => {
     setOpenState(v); onOpenChange?.(v);
-    if (v) { setF({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" }); setRows(rowsFrom(item)); setAskDel(false); }
+    if (v) { setF({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" }); setRows(rowsFrom(item)); setAskDel(false); setFound(null); }
   };
   const setRow = (key: string, k: "qty" | "product", v: string) => setRows((r) => r.map((x) => (x.key === key ? { ...x, [k]: v } : x)));
+  // Con el número de OC completa a dónde va, la dirección y los productos que faltan entregar (todo se puede cambiar después)
+  const [looking, setLooking] = React.useState(false);
+  const [found, setFound] = React.useState<string | null>(null);
+  const lookup = async (value: string) => {
+    const oc = value.trim().toUpperCase().replace(/\s+/g, "");
+    if (!/^\d{1,5}-\d{1,7}-OC\d{2}$/.test(oc) || oc === found) return;
+    setLooking(true);
+    const r = await safeAction(() => lookupOrderForBoard(oc));
+    setLooking(false);
+    if (!r.ok) { if (r.error) toast.error(r.error); return; }
+    setFound(r.number);
+    const empty = rows.every((x) => !x.qty.trim() && !x.product.trim());
+    setF((cur) => ({ place: cur.place.trim() && item ? cur.place : r.place || cur.place, address: cur.address.trim() && item ? cur.address : r.address || cur.address, oc_text: r.number }));
+    if (!item || empty) setRows(r.lines.length ? r.lines.map((l) => ({ key: rid(), qty: l.qty, product: l.product })) : [{ key: rid(), qty: "", product: "" }]);
+    toast.success(r.allDelivered ? `OC ${r.number}: ya figura todo entregado; te puse las cantidades totales` : `OC ${r.number} cargada: revisá y cambiá lo que haga falta`);
+  };
   const note = rows.filter((r) => r.product.trim() || r.qty.trim()).map((r) => `${r.qty.trim()} ${r.product.trim()}`.trim()).join(" - ");
   const save = async () => {
     setBusy("save");
@@ -174,6 +190,15 @@ export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { it
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent title={item ? "Cambiar esta entrega" : "Nueva entrega"} className="max-h-[84vh] max-w-xl overflow-y-auto">
         <div className="grid gap-5">
+          <label className={lbl}>Número de orden de compra <span className="text-xs font-normal text-fg-muted">(ponelo y se completa todo solo)</span>
+            <div className="relative">
+              <Input value={f.oc_text} onChange={(e) => { const v = e.target.value; setF({ ...f, oc_text: v }); if (/^\s*\d{1,5}-\d{1,7}-OC\d{2}\s*$/i.test(v)) void lookup(v); }}
+                onBlur={(e) => void lookup(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(f.oc_text); } }}
+                placeholder="Ej.: 431-23017-OC26" className={cn(big, "pr-10 font-semibold uppercase tabular-nums")} autoFocus={!item} />
+              {looking && <Loader2 className="absolute right-3 top-3.5 size-5 animate-spin text-fg-subtle" />}
+            </div>
+            {!f.oc_text.trim() && <span className="text-xs font-normal text-fg-muted">Si no tiene OC, dejalo vacío y completá a mano.</span>}
+          </label>
           <label className={lbl}>¿A dónde hay que llevarlo?
             <Input value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} placeholder="Ej.: Hospital Piñero" className={big} />
           </label>
@@ -194,10 +219,6 @@ export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { it
             ))}
             <Button type="button" variant="secondary" className="h-11 justify-self-start text-[15px]" onClick={() => setRows((x) => [...x, { key: rid(), qty: "", product: "" }])}><Plus /> Agregar otro producto</Button>
           </div>
-
-          <label className={lbl}>Número de orden de compra <span className="text-xs font-normal text-fg-muted">(si tiene; se vincula sola con la OC)</span>
-            <Input value={f.oc_text} onChange={(e) => setF({ ...f, oc_text: e.target.value })} placeholder="Ej.: 426-19261-OC26" className={big} />
-          </label>
 
           <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center">
             {item && (askDel ? (

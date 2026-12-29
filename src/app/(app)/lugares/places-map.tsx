@@ -2,7 +2,9 @@
 import * as React from "react";
 import "leaflet/dist/leaflet.css";
 import type * as Leaflet from "leaflet";
-import { ArrowDown, ArrowUp, Check, Map as MapIcon, Navigation, Plus, Printer, Route, Search, Truck, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, Check, Map as MapIcon, Navigation, Plus, Printer, Route, Search, Truck, X } from "lucide-react";
+import { toast } from "sonner";
+import { downloadBlob, mapReportPng, stamp, zoneOf, ZONE_HINT, ZONES, type ExportStop, type Zone } from "@/lib/export-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -222,6 +224,76 @@ export function PlacesMap({ points: initial }: { points: MapPoint[] }) {
     w.document.close();
   };
 
+  // --- Exportar a foto ---
+  const [exporting, setExporting] = React.useState<string | null>(null);
+  const [zoneSel, setZoneSel] = React.useState<string>("todas");
+  const legendU = (Object.keys(U) as Urgency[]).map((k) => ({ color: U[k].color, label: U[k].label }));
+  const toStop = (p: MapPoint, n: number | string, color?: string): ExportStop => ({
+    n, color: color ?? U[p.urgency].color, name: p.name, address: p.address, lat: p.lat, lng: p.lng,
+    status: dueText(p), statusColor: U[p.urgency].color,
+    lines: p.stops.flatMap((s) => s.lines.length ? s.lines.map((l) => ({ qty: lineQty(l), text: [l.product, l.note].filter(Boolean).join(" · ") })) : s.note ? [{ qty: "", text: s.note }] : []),
+    ocs: [...new Set(p.stops.map((s) => s.oc).filter(Boolean) as string[])],
+  });
+  const summary = (ps: MapPoint[]) => {
+    const late = ps.filter((p) => p.urgency === "atrasada").length, soon = ps.filter((p) => p.urgency === "hoy" || p.urgency === "semana").length;
+    return `${ps.length} lugar${ps.length === 1 ? "" : "es"} · ${ps.reduce((a, p) => a + p.stops.length, 0)} entregas · ${late} atrasado${late === 1 ? "" : "s"} · ${soon} vencen esta semana`;
+  };
+  const filterName = FILTERS.find(([k]) => k === filter)?.[1] ?? "Todo";
+  const runExport = async (k: string, fn: () => Promise<void>) => {
+    setExporting(k);
+    try { await fn(); } catch (e) { toast.error((e as Error).message || "No se pudo armar la foto"); }
+    setExporting(null);
+  };
+  const exportMap = () => runExport("mapa", async () => {
+    const st = stamp();
+    const ps = shown.filter((p) => p.stops.length);
+    const b = await mapReportPng({
+      title: `Entregas pendientes${filter !== "todo" ? ` · ${filterName}` : ""}${q ? ` · “${q}”` : ""}`,
+      subtitle: `${summary(ps)} · al ${st.text}`,
+      stops: ps.map((p) => toStop(p, num.get(p.key) ?? "")), legend: legendU, depot: DEPOT,
+      footer: "Ibarra Insumos · fabricante y distribuidor · OC Track",
+    });
+    downloadBlob(b, `entregas-mapa-${st.file}.png`);
+    toast.success("Foto del mapa descargada");
+  });
+  const exportTrip = () => runExport("viaje", async () => {
+    const st = stamp();
+    const b = await mapReportPng({
+      title: `Viaje · ${tripPts.length} parada${tripPts.length === 1 ? "" : "s"} · ~${Math.round(tripKm)} km`,
+      subtitle: `Salida: ${DEPOT.address} · Total a cargar: ${tot.rows.map((r) => `${r.qty.toLocaleString("es-AR")} ${r.label}`).join(" · ") || "—"} · ${st.text}`,
+      stops: tripPts.map((p, i) => toStop(p, i + 1, "#3e63dd")), legend: [{ color: "#3e63dd", label: "Parada del viaje (en orden)" }, { color: "#2b2b33", label: "D = depósito (salida)" }],
+      depot: DEPOT, route: tripPts.filter((p) => p.lat !== undefined).map((p) => ({ lat: p.lat!, lng: p.lng! })),
+      footer: "Ibarra Insumos · fabricante y distribuidor · OC Track",
+    });
+    downloadBlob(b, `viaje-${st.file}.png`);
+    toast.success("Foto del viaje descargada");
+  });
+  const exportZones = () => runExport("zonas", async () => {
+    const st = stamp();
+    const geo = shown.filter((p) => p.stops.length && p.lat !== undefined);
+    const by = new Map<Zone, MapPoint[]>();
+    for (const p of geo) { const z = zoneOf(p.lat!, p.lng!); by.set(z, [...(by.get(z) ?? []), p]); }
+    const zones = (zoneSel === "todas" ? [...ZONES] : [zoneSel as Zone]).filter((z) => by.get(z)?.length);
+    if (!zones.length) throw new Error("No hay entregas en esa zona");
+    for (const z of zones) {
+      const ps = by.get(z)!;
+      const b = await mapReportPng({
+        title: `Zona ${z} · entregas pendientes`,
+        subtitle: `${ZONE_HINT[z]} · ${summary(ps)} · al ${st.text}`,
+        stops: ps.map((p, i) => toStop(p, i + 1)), legend: legendU,
+        footer: "Ibarra Insumos · fabricante y distribuidor · OC Track · zonas aproximadas por ubicación",
+      });
+      downloadBlob(b, `entregas-zona-${z.toLowerCase()}-${st.file}.png`);
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    toast.success(zones.length === 1 ? `Foto de la zona ${zones[0]} descargada` : `${zones.length} fotos descargadas, una por zona`);
+  });
+  const zoneCount = React.useMemo(() => {
+    const c = new Map<string, number>();
+    for (const p of shown) if (p.stops.length && p.lat !== undefined) { const z = zoneOf(p.lat, p.lng!); c.set(z, (c.get(z) ?? 0) + 1); }
+    return c;
+  }, [shown]);
+
   const counts = React.useMemo(() => {
     const c: Record<string, number> = { todo: 0, atrasada: 0, hoy: 0, semana: 0 };
     for (const p of points) if (p.stops.length) { c.todo++; if (p.urgency === "atrasada") c.atrasada++; if (p.urgency === "hoy") c.hoy++; if (["atrasada", "hoy", "semana"].includes(p.urgency)) c.semana++; }
@@ -251,6 +323,21 @@ export function PlacesMap({ points: initial }: { points: MapPoint[] }) {
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Organismo, barrio, calle, producto u OC" className="h-9 pl-9" />
         </div>
       </div>
+
+      {mode === "entregas" && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-card-border bg-surface px-3 py-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Camera className="size-4" /> Exportar foto</span>
+          <Button size="sm" variant="secondary" loading={exporting === "mapa"} disabled={!!exporting} onClick={exportMap}>Mapa con la lista</Button>
+          <span className="text-fg-subtle">·</span>
+          <select value={zoneSel} onChange={(e) => setZoneSel(e.target.value)} className="h-8 rounded-lg border border-card-border bg-field px-2 text-sm" aria-label="Zona">
+            <option value="todas">Todas las zonas (una foto por zona)</option>
+            {ZONES.map((z) => <option key={z} value={z}>Zona {z} ({zoneCount.get(z) ?? 0})</option>)}
+          </select>
+          <Button size="sm" variant="secondary" loading={exporting === "zonas"} disabled={!!exporting} onClick={exportZones}>Por zona</Button>
+          {tripPts.length > 0 && <><span className="text-fg-subtle">·</span><Button size="sm" loading={exporting === "viaje"} disabled={!!exporting} onClick={exportTrip}>Viaje armado</Button></>}
+          <span className="ml-auto hidden text-xs text-fg-subtle xl:inline">Sale con los filtros y la búsqueda que tengas puestos.</span>
+        </div>
+      )}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Mapa */}

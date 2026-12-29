@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
 import { AddOrderButton, NewItemButton, type BoardItem } from "./board-ui";
 import { RouteList } from "./route-ui";
+import { ExportPendingButton, type PendingGroup } from "./export-ui";
+import { lineQty } from "@/lib/delivery-items";
 import { loadMissingLines } from "@/lib/po-missing";
 
 export const metadata: Metadata = { title: "Para llevar" };
@@ -53,6 +55,28 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
   const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10);
   const thisWeek = delivered.filter((i) => i.delivered_on && i.delivered_on > weekAgo).length;
 
+  // Para la foto: agrupado por lugar, lo más urgente primero
+  const addD = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const groupsMap = new Map<string, PendingGroup>();
+  for (const i of pending) {
+    const k = fold(i.place);
+    const g = groupsMap.get(k) ?? { name: i.place, address: i.address, urgency: "sinfecha", due: null, daysLate: 0, entregas: 0, lines: [], ocs: [] } as PendingGroup;
+    g.entregas++;
+    if (!g.address && i.address) g.address = i.address;
+    const ls = i.items?.length ? i.items.map((l) => ({ qty: lineQty(l), text: [l.product, l.note].filter(Boolean).join(" · ") })) : i.note ? [{ qty: "", text: i.note }] : [];
+    g.lines.push(...ls);
+    for (const o of i.orders) if (!g.ocs.includes(o.number)) g.ocs.push(o.number);
+    if (!i.orders.length && i.oc_text && !g.ocs.includes(i.oc_text)) g.ocs.push(i.oc_text);
+    const due = i.orders.filter((o) => Number(o.delivered_pct ?? 0) < 100 && o.due_date).map((o) => o.due_date!).sort()[0];
+    if (due && (!g.due || due < g.due)) g.due = due;
+    groupsMap.set(k, g);
+  }
+  const rank = { atrasada: 0, hoy: 1, semana: 2, despues: 3, sinfecha: 4 };
+  const exportGroups = [...groupsMap.values()].map((g) => {
+    const urgency: PendingGroup["urgency"] = !g.due ? "sinfecha" : g.due < today ? "atrasada" : g.due <= addD(today, 1) ? "hoy" : g.due <= addD(today, 7) ? "semana" : "despues";
+    return { ...g, urgency, daysLate: g.due && g.due < today ? Math.round((Date.parse(today) - Date.parse(g.due)) / 864e5) : 0 };
+  }).sort((a, b) => rank[a.urgency] - rank[b.urgency] || (a.due ?? "9").localeCompare(b.due ?? "9"));
+
   const tabs = [
     { k: "llevar", label: "Para llevar", n: pending.length },
     { k: "entregado", label: "Ya entregado", n: delivered.length },
@@ -61,7 +85,7 @@ export default async function DeliveryBoardPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Para llevar" description="Lo que hay que llevar, agrupado por lugar. Lo más urgente está arriba. Cuando lo entregás, tocá «Ya lo entregué»." actions={edit && <NewItemButton />} />
+      <PageHeader title="Para llevar" description="Lo que hay que llevar, agrupado por lugar. Lo más urgente está arriba. Cuando lo entregás, tocá «Ya lo entregué»." actions={<div className="flex flex-wrap gap-2"><ExportPendingButton groups={exportGroups} />{edit && <NewItemButton />}</div>} />
 
       {/* Resumen en una línea */}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">

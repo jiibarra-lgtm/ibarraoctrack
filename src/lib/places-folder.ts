@@ -1,3 +1,4 @@
+import type { DeliveryLine } from "@/lib/delivery-items";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -20,7 +21,7 @@ const displayName = (s: string) => s.replace(/^\s*\d+\s*-\s*/, "").replace(/\bHT
 
 export type FolderOrder = { id: string; number: string; issue_date: string | null; status: string; total: number; currency: string; delivered_pct: number; due_date: string | null };
 export type FolderRemito = { id: string; number: number; pos: number; issued_at: string; status: string; oc: string | null; po_id: string | null; name: string; items: string };
-export type FolderDelivery = { id: string; place: string; note: string | null; status: string; delivered_on: string | null; oc: string | null; address: string | null };
+export type FolderDelivery = { id: string; place: string; note: string | null; status: string; delivered_on: string | null; oc: string | null; address: string | null; items: DeliveryLine[] };
 export type FolderInvoice = { id: string; label: string; issue_date: string; total: number; balance: number; status: string; po_id: string | null };
 export type Folder = {
   slug: string; name: string; codes: string[]; address: string | null; cuit: string | null; customerIds: string[];
@@ -35,7 +36,7 @@ export async function loadFolders(sb: SupabaseClient, org: string): Promise<Fold
     sb.from("po_delivery_summary").select("purchase_order_id, delivered_pct, due_date").eq("org_id", org),
     sb.from("remitos").select("id, number, point_of_sale, issued_at, status, oc_number, purchase_order_id, recipient_name, recipient_address, customer_id").eq("org_id", org).order("issued_at", { ascending: false }).limit(5000),
     sb.from("remito_items").select("remito_id, description, quantity").eq("org_id", org).order("line_no").limit(20000),
-    sb.from("delivery_board").select("id, place, address, note, status, delivered_on, oc_text, oc_refs").eq("org_id", org).limit(5000),
+    sb.from("delivery_board").select("id, place, address, note, status, delivered_on, oc_text, oc_refs, items").eq("org_id", org).limit(5000),
     sb.from("invoice_balances").select("invoice_id, customer_id, purchase_order_id, invoice_type, point_of_sale, number, issue_date, total_amount, balance, collection_status").eq("org_id", org).limit(5000),
   ]);
 
@@ -96,10 +97,10 @@ export async function loadFolders(sb: SupabaseClient, org: string): Promise<Fold
     f.remitos.push({ id: r.id, number: r.number, pos: r.point_of_sale, issued_at: r.issued_at, status: r.status, oc: r.oc_number, po_id: po, name: r.recipient_name, items: (itemsBy.get(r.id) ?? []).join(" · ") });
   }
 
-  for (const b of (board.data ?? []) as { id: string; place: string; address: string | null; note: string | null; status: string; delivered_on: string | null; oc_text: string | null; oc_refs: string[] }[]) {
+  for (const b of (board.data ?? []) as { id: string; place: string; address: string | null; note: string | null; status: string; delivered_on: string | null; oc_text: string | null; oc_refs: string[]; items: DeliveryLine[] | null }[]) {
     const po = (b.oc_refs ?? []).map((n) => poByNumber.get(n.toUpperCase())).find(Boolean);
     const f = (po && poFolder.get(po)) || byName(b.place, b.address);
-    f.deliveries.push({ id: b.id, place: b.place, note: b.note, status: b.status, delivered_on: b.delivered_on, oc: b.oc_refs?.[0] ?? b.oc_text, address: b.address });
+    f.deliveries.push({ id: b.id, place: b.place, note: b.note, status: b.status, delivered_on: b.delivered_on, oc: b.oc_refs?.[0] ?? b.oc_text, address: b.address, items: Array.isArray(b.items) ? b.items : [] });
   }
 
   for (const i of (inv.data ?? []) as { invoice_id: string; customer_id: string | null; purchase_order_id: string | null; invoice_type: string | null; point_of_sale: number | null; number: number | null; issue_date: string; total_amount: string; balance: string; collection_status: string }[]) {

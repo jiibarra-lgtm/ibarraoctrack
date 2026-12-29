@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui/primitives";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { addressKey, fold, loadFolders, type Folder as F } from "@/lib/places-folder";
-import { PlacesMap, type MapPoint } from "./places-map";
+import { PlacesMap, type MapPoint, type Urgency } from "./places-map";
 
 export const metadata: Metadata = { title: "Lugares" };
 
@@ -122,24 +122,46 @@ function Ranking({ all, period }: { all: F[]; period: string }) {
 
 async function MapView({ all, org, sb }: { all: F[]; org: string; sb: Awaited<ReturnType<typeof requireOrg>>["supabase"] }) {
   const today = todayAr();
+  const yearFrom = `${today.slice(0, 4)}-01-01`;
+  const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const in1 = addDays(today, 1), in7 = addDays(today, 7);
   const pts = all.map((f) => {
     const pend = f.deliveries.filter((d) => d.status === "pendiente");
-    const address = f.address ?? pend.find((d) => d.address)?.address ?? null;
-    const late = f.orders.some((o) => o.delivered_pct < 100 && o.due_date && o.due_date < today);
-    return { f, pend, address, late };
-  }).filter((x) => x.pend.length > 0);
+    const address = f.address ?? pend.find((d) => d.address)?.address ?? f.deliveries.find((d) => d.address)?.address ?? null;
+    // Fecha límite más próxima de las OC de este lugar que todavía tienen algo por entregar
+    const open = f.orders.filter((o) => o.delivered_pct < 100 && o.due_date);
+    const pendOcs = new Set(pend.map((d) => (d.oc ?? "").toUpperCase()).filter(Boolean));
+    const rel = open.filter((o) => !pendOcs.size || pendOcs.has(o.number.toUpperCase()));
+    const due = (rel.length ? rel : open).map((o) => o.due_date!).sort()[0] ?? null;
+    const urgency: Urgency = !due ? "sinfecha" : due < today ? "atrasada" : due <= in1 ? "hoy" : due <= in7 ? "semana" : "despues";
+    const daysLate = due && due < today ? Math.round((Date.parse(today) - Date.parse(due)) / 864e5) : 0;
+    const year = f.orders.filter((o) => (o.issue_date ?? "") >= yearFrom && o.currency === "ARS");
+    return { f, pend, address, due, urgency, daysLate, sales: year.reduce((a, o) => a + o.total, 0), salesOrders: year.length };
+  }).filter((x) => x.pend.length > 0 || x.sales > 0);
   const withAddr = pts.filter((x) => x.address);
-  const { data: geo } = await sb.from("place_geo").select("address_key, lat, lng").eq("org_id", org).in("address_key", withAddr.map((x) => addressKey(x.address!)));
-  const g = new Map((geo ?? []).filter((x) => x.lat !== null).map((x) => [x.address_key as string, x]));
-  const points: MapPoint[] = withAddr.map(({ f, pend, address, late }) => {
-    const key = addressKey(address!);
-    const c = g.get(key);
-    return { key, address: address!, name: f.name, href: `/lugares/${f.slug}`, pending: pend.length, late, detail: pend.map((d) => d.note).filter(Boolean).slice(0, 2).join(" · ").slice(0, 160), ...(c ? { lat: c.lat as number, lng: c.lng as number } : {}) };
-  });
-  const noAddr = pts.filter((x) => !x.address);
+  const keys = [...new Set(withAddr.map((x) => addressKey(x.address!)))];
+  const geo: { address_key: string; lat: number | null; lng: number | null }[] = [];
+  for (let i = 0; i < keys.length; i += 200) {
+    const { data } = await sb.from("place_geo").select("address_key, lat, lng").eq("org_id", org).in("address_key", keys.slice(i, i + 200));
+    geo.push(...((data ?? []) as typeof geo));
+  }
+  const g = new Map(geo.filter((x) => x.lat !== null).map((x) => [x.address_key, x]));
+  const tried = new Set(geo.map((x) => x.address_key));
+  const points: MapPoint[] = withAddr
+    .map(({ f, pend, address, due, urgency, daysLate, sales, salesOrders }) => {
+      const key = addressKey(address!);
+      const c = g.get(key);
+      return {
+        key, address: address!, name: f.name, href: `/lugares/${f.slug}`, due, urgency, daysLate, sales, salesOrders,
+        stops: pend.map((d) => ({ id: d.id, oc: d.oc, lines: d.items ?? [], note: d.note })),
+        ...(c ? { lat: c.lat as number, lng: c.lng as number } : {}),
+      };
+    })
+    // direcciones que ya se probaron y no se encontraron: no volver a buscarlas cada vez
+    .filter((p) => p.lat !== undefined || !tried.has(p.key) || p.stops.length > 0);
+  const noAddr = pts.filter((x) => !x.address && x.pend.length > 0);
   return (
     <>
-      <p className="mb-3 text-sm text-fg-muted">{points.length} lugar{points.length === 1 ? "" : "es"} con entregas pendientes. Tocá un punto para ver qué llevar y cómo llegar.</p>
       <PlacesMap points={points} />
       {noAddr.length > 0 && (
         <p className="mt-3 text-xs text-warn">Sin dirección (no aparecen en el mapa): {noAddr.map((x, i) => <span key={x.f.slug}>{i ? ", " : ""}<Link href={`/lugares/${x.f.slug}`} className="underline">{x.f.name}</Link></span>)}</p>

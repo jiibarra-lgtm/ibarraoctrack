@@ -13,7 +13,7 @@ import { CopyButton } from "@/components/copy-button";
 import { RemindMeButton } from "@/components/reminders";
 import { cn } from "@/lib/utils";
 import { lineQty, type DeliveryLine } from "@/lib/delivery-items";
-import { addOrderToBoard, deleteBoardItem, lookupOrderForBoard, saveBoardItem, setBoardStatus } from "./actions";
+import { addOrderToBoard, deleteBoardItem, lookupOrderForBoard, saveBoardItem, setBoardStatus, suggestOrders, type OrderSuggestion } from "./actions";
 
 export type BoardOrder = { id: string; number: string; customer: string | null; delivered_pct: number | null; status: string; due_date: string | null };
 export type BoardItem = {
@@ -144,12 +144,25 @@ export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { it
   const [askDel, setAskDel] = React.useState(false);
   const setOpen = (v: boolean) => {
     setOpenState(v); onOpenChange?.(v);
-    if (v) { setF({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" }); setRows(rowsFrom(item)); setAskDel(false); setFound(null); }
+    if (v) { setF({ place: item?.place ?? "", address: item?.address ?? "", oc_text: item?.oc_text ?? "" }); setRows(rowsFrom(item)); setAskDel(false); setFound(null); setSugs([]); }
   };
   const setRow = (key: string, k: "qty" | "product", v: string) => setRows((r) => r.map((x) => (x.key === key ? { ...x, [k]: v } : x)));
   // Con el número de OC completa a dónde va, la dirección y los productos que faltan entregar (todo se puede cambiar después)
   const [looking, setLooking] = React.useState(false);
   const [found, setFound] = React.useState<string | null>(null);
+  const [sugs, setSugs] = React.useState<OrderSuggestion[]>([]);
+  const [hl, setHl] = React.useState(0);
+  const sugTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const askSugs = (v: string) => {
+    if (sugTimer.current) clearTimeout(sugTimer.current);
+    const q = v.trim();
+    if (q.length < 2 || /^\d{1,5}-\d{1,7}-OC\d{2}$/i.test(q)) { setSugs([]); return; }
+    sugTimer.current = setTimeout(async () => {
+      const r = await suggestOrders(q).catch(() => []);
+      setSugs(r); setHl(0);
+    }, 200);
+  };
+  const pick = (n: string) => { setSugs([]); setF((cur) => ({ ...cur, oc_text: n })); void lookup(n); };
   const lookup = async (value: string) => {
     const oc = value.trim().toUpperCase().replace(/\s+/g, "");
     if (!/^\d{1,5}-\d{1,7}-OC\d{2}$/.test(oc) || oc === found) return;
@@ -192,10 +205,35 @@ export function ItemDialog({ item, trigger, open: openProp, onOpenChange }: { it
         <div className="grid gap-5">
           <label className={lbl}>Número de orden de compra <span className="text-xs font-normal text-fg-muted">(ponelo y se completa todo solo)</span>
             <div className="relative">
-              <Input value={f.oc_text} onChange={(e) => { const v = e.target.value; setF({ ...f, oc_text: v }); if (/^\s*\d{1,5}-\d{1,7}-OC\d{2}\s*$/i.test(v)) void lookup(v); }}
-                onBlur={(e) => void lookup(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(f.oc_text); } }}
+              <Input value={f.oc_text} onChange={(e) => { const v = e.target.value; setF({ ...f, oc_text: v }); askSugs(v); if (/^\s*\d{1,5}-\d{1,7}-OC\d{2}\s*$/i.test(v)) void lookup(v); }}
+                onBlur={(e) => { const v = e.target.value; setTimeout(() => setSugs([]), 150); void lookup(v); }}
+                onKeyDown={(e) => {
+                  if (sugs.length && e.key === "ArrowDown") { e.preventDefault(); setHl((h) => Math.min(h + 1, sugs.length - 1)); }
+                  else if (sugs.length && e.key === "ArrowUp") { e.preventDefault(); setHl((h) => Math.max(h - 1, 0)); }
+                  else if (e.key === "Escape" && sugs.length) { e.preventDefault(); e.stopPropagation(); setSugs([]); }
+                  else if (e.key === "Enter") { e.preventDefault(); if (sugs.length) pick(sugs[hl].number); else void lookup(f.oc_text); }
+                }}
+                role="combobox" aria-expanded={sugs.length > 0} aria-autocomplete="list" autoComplete="off"
                 placeholder="Ej.: 431-23017-OC26" className={cn(big, "pr-10 font-semibold uppercase tabular-nums")} autoFocus={!item} />
               {looking && <Loader2 className="absolute right-3 top-3.5 size-5 animate-spin text-fg-subtle" />}
+              {sugs.length > 0 && (
+                <ul role="listbox" className="absolute inset-x-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-card-border bg-surface shadow-lg">
+                  {sugs.map((o, i) => (
+                    <li key={o.number} role="option" aria-selected={i === hl}>
+                      <button type="button" onMouseDown={(e) => { e.preventDefault(); pick(o.number); }} onMouseEnter={() => setHl(i)}
+                        className={cn("flex w-full items-center gap-3 px-3 py-2.5 text-left", i === hl ? "bg-surface-2" : "hover:bg-surface-2")}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold tabular-nums">{o.number}</span>
+                          <span className="block truncate text-xs font-normal text-fg-muted">{o.place}</span>
+                        </span>
+                        <span className="shrink-0 text-right text-xs font-normal text-fg-subtle">
+                          {o.pct >= 100 ? "entregada" : `${o.pct}% entregado`}{o.due ? <span className="block">límite {formatDate(o.due)}</span> : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             {!f.oc_text.trim() && <span className="text-xs font-normal text-fg-muted">Si no tiene OC, dejalo vacío y completá a mano.</span>}
           </label>

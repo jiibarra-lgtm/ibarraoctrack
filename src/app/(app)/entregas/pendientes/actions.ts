@@ -111,3 +111,24 @@ export async function lookupOrderForBoard(raw: string): Promise<OrderLookup> {
     lines, allDelivered: !pending.length && all.length > 0,
   };
 }
+
+export type OrderSuggestion = { number: string; place: string; due: string | null; pct: number };
+
+/** Sugerencias de OC mientras se escribe el número (las que tienen algo por entregar primero). */
+export async function suggestOrders(raw: string): Promise<OrderSuggestion[]> {
+  const s = await requireOrg();
+  if (!can(s.org.role)) return [];
+  const q = raw.trim().toUpperCase().replace(/[^0-9A-Z-]/g, "");
+  if (q.length < 2) return [];
+  const { data: pos } = await s.supabase.from("purchase_orders_overview").select("id, bac_number, customer_name, dependencia, created_at")
+    .eq("org_id", s.org.org_id).ilike("bac_number", `${q}%`).not("status", "in", "(anulada,borrador)")
+    .order("created_at", { ascending: false }).limit(40);
+  if (!pos?.length) return [];
+  const { data: sum } = await s.supabase.from("po_delivery_summary").select("purchase_order_id, due_date, delivered_pct")
+    .in("purchase_order_id", pos.map((p) => p.id));
+  const by = new Map((sum ?? []).map((x) => [x.purchase_order_id, x]));
+  return pos.map((p) => {
+    const x = by.get(p.id);
+    return { number: String(p.bac_number), place: String(p.dependencia || p.customer_name || ""), due: (x?.due_date as string | null) ?? null, pct: Math.round(Number(x?.delivered_pct ?? 0)) };
+  }).sort((a, b) => Number(a.pct >= 100) - Number(b.pct >= 100)).slice(0, 8);
+}

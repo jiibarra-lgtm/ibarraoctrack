@@ -45,7 +45,7 @@ function totals(points: MapPoint[]) {
   let sinCantidad = 0;
   for (const p of points) for (const s of p.stops) for (const l of s.lines) {
     if (l.qty === null) { sinCantidad++; continue; }
-    const unit = [l.unit, l.pack ? `x${l.pack}` : ""].filter(Boolean).join(" ") || "unidades";
+    const unit = [l.unit, l.pack ? (/^x/i.test(l.pack) ? l.pack : `x${l.pack}`) : ""].filter(Boolean).join(" ") || "unidades";
     const cur = by.get(unit) ?? { qty: 0, label: unit };
     cur.qty += l.qty;
     by.set(unit, cur);

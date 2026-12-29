@@ -97,9 +97,8 @@ export function PlacesMap({ points: initial }: { points: MapPoint[] }) {
       if (stop || !el.current) return;
       LRef.current = L;
       const map = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([-34.615, -58.44], 12);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19, subdomains: "abcd", attribution: "© OpenStreetMap · © CARTO",
-      }).addTo(map);
+      // Mapa de OpenStreetMap oscurecido con un filtro (acorde a la app, sin claves)
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "oct-dark-tiles" }).addTo(map);
       L.marker([DEPOT.lat, DEPOT.lng], {
         icon: L.divIcon({ className: "", html: markerHtml("D", "#2b2b33", { size: 28 }), iconSize: [28, 28], iconAnchor: [14, 14] }),
         zIndexOffset: -100,
@@ -256,6 +255,7 @@ export function PlacesMap({ points: initial }: { points: MapPoint[] }) {
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Mapa */}
         <div className="overflow-hidden rounded-2xl border border-card-border">
+          <style>{`.oct-dark-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}`}</style>
           <div ref={el} className="h-[68vh] min-h-96 w-full bg-[#1b1b1f]" />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface px-4 py-2 text-xs text-fg-muted">
             {mode === "entregas" ? (

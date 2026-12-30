@@ -43,7 +43,7 @@ export function ContactsView({ list }: { list: OrgContacts[] }) {
                 <div className="min-w-0">
                   <p className="font-semibold">{o.name}</p>
                   <p className="text-xs text-fg-subtle">
-                    {o.jurisdiction ?? ""}{o.cuit ? ` · CUIT ${o.cuit}` : ""} · {o.orders} OC
+                    {o.jurisdiction && o.jurisdiction !== o.name ? o.jurisdiction : ""}{o.cuit ? ` · CUIT ${o.cuit}` : ""} · {o.orders} OC
                     {o.lastOrder && <> · última <Link href={`/ordenes/${o.lastOrder.id}`} className="font-mono hover:underline">{o.lastOrder.number}</Link>{o.lastOrder.date ? ` (${formatDate(o.lastOrder.date)})` : ""}</>}
                   </p>
                 </div>
@@ -60,7 +60,7 @@ export function ContactsView({ list }: { list: OrgContacts[] }) {
                 {o.people.map((p) => (
                   <div key={p.name} className="flex items-center gap-2">
                     <UserRound className="size-4 shrink-0 text-fg-subtle" />
-                    <span>{p.name}</span>{p.role && <span className="text-xs text-fg-subtle">{p.role}{p.last ? ` · firmó el ${formatDate(p.last)}` : ""}</span>}
+                    <span>{p.name}</span>{p.role && <span className="text-xs text-fg-subtle">{p.role}{p.last ? ` · ${/coordinar/i.test(p.role) ? "figura en OC del" : "firmó el"} ${formatDate(p.last)}` : ""}</span>}
                   </div>
                 ))}
                 {o.emails.map((e) => (

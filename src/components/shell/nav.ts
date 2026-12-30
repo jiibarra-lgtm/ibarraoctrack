@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileText, Truck, ShoppingCart, Receipt, Landmark, Package, TrendingUp, Bell, Settings,
-  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, ScrollText, Calculator, ListOrdered, type LucideIcon,
+  Gavel, ShoppingBag, Percent, Building2, AlarmClock, BookOpen, FolderOpen, ScrollText, Calculator, ListOrdered, ListChecks, Contact, type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -16,6 +16,7 @@ export const NAV: NavGroup[] = [
     label: "Día a día",
     items: [
       { href: "/dashboard", label: "Inicio", icon: LayoutDashboard, simple: true },
+      { href: "/hoy", label: "Hoy", icon: ListChecks, simple: true },
       { href: "/recordatorios", label: "Recordatorios", icon: AlarmClock, simple: true },
       {
         href: "/ordenes", label: "Órdenes de compra", icon: FileText, simple: true,
@@ -41,6 +42,7 @@ export const NAV: NavGroup[] = [
           { href: "/remitos", label: "Hacer remito", simple: true },
           { href: "/remitos/escanear", label: "Confirmar entrega", simple: true },
           { href: "/remitos/firmar", label: "Foto del firmado" },
+          { href: "/remitos/archivo", label: "Archivo del mes", simple: true },
         ],
       },
       {
@@ -57,6 +59,9 @@ export const NAV: NavGroup[] = [
       },
       {
         href: "/renglones", label: "Conglomerado de renglones", icon: ListOrdered, simple: true,
+      },
+      {
+        href: "/contactos", label: "Contactos", icon: Contact, simple: true,
       },
       {
         href: "/compras", label: "Compras y stock", icon: ShoppingCart, simple: true,

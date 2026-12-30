@@ -8,6 +8,8 @@ import { loadDeliveryItems } from "@/lib/delivery-load";
 import { parseArNumber } from "@/lib/money";
 import { tokens } from "@/lib/places-folder";
 import { itemKey, type UsualItem } from "@/lib/usual-items";
+import { deductFromBoard, linesToNote } from "@/lib/board-deduct";
+import type { DeliveryLine } from "@/lib/delivery-items";
 
 const canEmit = (role: string) => canWrite(role as never) || role === "logistica";
 
@@ -34,11 +36,14 @@ const Payload = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/),
   notes: z.string().trim().max(1000).optional().default(""),
   oc_number: z.string().trim().max(60).optional().default(""),
+  board_id: z.string().uuid().optional().or(z.literal("")),
   items: z.array(Line).max(200),
 });
 export type EmitPayload = z.input<typeof Payload>;
 
-export async function emitRemito(input: EmitPayload): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+export type BoardDeduct = { place: string; matched: { product: string; before: number; minus: number; after: number }[]; unmatched: string[]; done: boolean } | { error: string };
+
+export async function emitRemito(input: EmitPayload): Promise<{ ok: true; id: string; board?: BoardDeduct } | { ok: false; error: string }> {
   const s = await requireOrg();
   if (!canEmit(s.org.role)) return { ok: false, error: "Tu rol no permite emitir remitos" };
   const p = Payload.safeParse(input);
@@ -49,7 +54,7 @@ export async function emitRemito(input: EmitPayload): Promise<{ ok: true; id: st
     .filter((i) => i.description && Number(i.quantity) > 0);
   if (!items.length) return { ok: false, error: "Agregá al menos un producto con cantidad" };
   if (items.some((i) => !Number.isFinite(Number(i.quantity)))) return { ok: false, error: "Hay una cantidad inválida" };
-  const { date, time, ...rest } = v;
+  const { date, time, board_id, ...rest } = v;
   const prices = items.map((i, idx) => ({ line_no: idx + 1, unit_price: i.unit_price ? parseArNumber(i.unit_price) : null })).filter((x) => x.unit_price !== null);
   if (prices.some((x) => !Number.isFinite(Number(x.unit_price)) || Number(x.unit_price) < 0)) return { ok: false, error: "Hay un precio inválido" };
   const { data, error } = await s.supabase.rpc("emit_remito", {
@@ -64,7 +69,29 @@ export async function emitRemito(input: EmitPayload): Promise<{ ok: true; id: st
   }
   revalidatePath("/remitos");
   if (v.purchase_order_id) revalidatePath(`/ordenes/${v.purchase_order_id}`);
-  return { ok: true, id: data as string };
+  // Hecho desde una entrega de "Para llevar": descontar de lo que falta llevar
+  let board: BoardDeduct | undefined;
+  if (board_id) {
+    board = await deductBoard(s, board_id, items.map((i) => ({ description: i.description, quantity: Number(i.quantity) })), date);
+    revalidatePath("/entregas/pendientes"); revalidatePath("/entregas");
+  }
+  return { ok: true, id: data as string, board };
+}
+
+async function deductBoard(s: Awaited<ReturnType<typeof requireOrg>>, id: string, lines: { description: string; quantity: number }[], date: string): Promise<BoardDeduct> {
+  const { data: b } = await s.supabase.from("delivery_board").select("id, place, items, note, status").eq("id", id).eq("org_id", s.org.org_id).maybeSingle();
+  if (!b) return { error: "No encontré la entrega para descontar" };
+  const cur = (Array.isArray(b.items) ? b.items : []) as DeliveryLine[];
+  if (!cur.some((l) => l.qty !== null && l.qty > 0)) return { error: "La entrega no tiene cantidades para descontar" };
+  const r = deductFromBoard(cur, lines);
+  if (!r.matched.length) return { place: b.place, matched: [], unmatched: r.unmatched, done: false };
+  const done = r.lines.length === 0;
+  const { error } = await s.supabase.from("delivery_board").update({
+    items: r.lines, note: done ? b.note : linesToNote(r.lines) || null,
+    ...(done ? { status: "entregado", delivered_on: date } : {}),
+  }).eq("id", id).eq("org_id", s.org.org_id);
+  if (error) return { error: `Remito emitido, pero no se pudo descontar de la entrega: ${friendlyDbError(error)}` };
+  return { place: b.place, matched: r.matched, unmatched: r.unmatched, done };
 }
 
 export type OrderForRemito = {

@@ -37,11 +37,14 @@ const field = "h-10 w-full rounded-xl border border-card-border bg-field px-3 te
 export type DraftPayload = {
   pick: string; rec: { name: string; address: string; cuit: string; iva: string }; placeId?: string; customerId?: string; savePlace: boolean;
   provisional: boolean; rows: Row[]; notes: string; manualOc: string; ocQ: string; oc: OrderForRemito | null; registerDelivery: boolean; priced: boolean; pct: string;
+  board?: RemitoBoardLink | null; deduct?: boolean;
 };
+/** Entrega de "Para llevar" desde la que se hace el remito: al emitir se descuenta de lo que falta llevar. */
+export type RemitoBoardLink = { id: string; place: string; address: string | null; lines: { qty: number; product: string }[] };
 export type RemitoDraft = { id: string; scheduled_for: string | null; payload: Partial<DraftPayload> };
 
-export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft }: {
-  places: PlaceOption[]; issuer: RemitoIssuer; nowDate: string; nowTime: string; initialOc?: string; draft?: RemitoDraft | null;
+export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft, board: boardProp }: {
+  places: PlaceOption[]; issuer: RemitoIssuer; nowDate: string; nowTime: string; initialOc?: string; draft?: RemitoDraft | null; board?: RemitoBoardLink | null;
 }) {
   const router = useRouter();
   const d = draft?.payload;
@@ -62,13 +65,15 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
   const [registerDelivery, setRegisterDelivery] = React.useState(d?.registerDelivery ?? true);
   const [priced, setPriced] = React.useState(d?.priced ?? false);
   const [pct, setPct] = React.useState(d?.pct ?? "");
+  const [board, setBoard] = React.useState<RemitoBoardLink | null>(d?.board ?? boardProp ?? null);
+  const [deduct, setDeduct] = React.useState(d?.deduct ?? true);
 
   // Borrador: se guarda solo mientras armás el remito; lo seguís desde otro dispositivo o lo programás para un día
   const draftId = React.useRef<string | null>(draft?.id ?? null);
   const emitted = React.useRef(false);
   const [scheduled, setScheduled] = React.useState(draft?.scheduled_for ?? "");
   const [savedAt, setSavedAt] = React.useState<string | null>(draft ? "abierto" : null);
-  const payloadJson = JSON.stringify({ pick, rec, placeId, customerId, savePlace, provisional, rows, notes, manualOc, ocQ, oc, registerDelivery, priced, pct } satisfies DraftPayload);
+  const payloadJson = JSON.stringify({ pick, rec, placeId, customerId, savePlace, provisional, rows, notes, manualOc, ocQ, oc, registerDelivery, priced, pct, board, deduct } satisfies DraftPayload);
   const lastSaved = React.useRef(draft ? JSON.stringify({ ...draft.payload }) + (draft.scheduled_for ?? "") : "");
   React.useEffect(() => {
     const p = JSON.parse(payloadJson) as DraftPayload;
@@ -165,6 +170,21 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
     if (initialOc && !draft && !auto.current) { auto.current = true; void loadOc(initialOc); }
   }, [initialOc, loadOc, draft]);
 
+  // Desde una entrega sin OC: destinatario y productos salen de la entrega
+  const boardFilled = React.useRef(false);
+  React.useEffect(() => {
+    if (!boardProp || draft || initialOc || boardFilled.current) return;
+    boardFilled.current = true;
+    queueMicrotask(() => {
+    const hit = matchPlace(boardProp.place, places.map((p) => p.name));
+    const p = hit ? places.find((x) => x.name === hit) : null;
+    if (p) { choose(p.key); if (boardProp.address) setRec((x) => ({ ...x, address: x.address || boardProp.address! })); }
+    else setRec((x) => ({ ...x, name: boardProp.place, address: boardProp.address ?? "" }));
+    if (boardProp.lines.length) setRows(boardProp.lines.map((l) => ({ key: uid(), description: l.product, quantity: String(l.qty).replace(".", ","), detail: "", price: "" })));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardProp, draft, initialOc]);
+
   const clearOc = () => { setOc(null); setOcQ(""); setRows((r) => r.filter((x) => !x.purchase_order_item_id)); };
   const setRow = (key: string, k: keyof Row, v: string) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r)));
 
@@ -175,12 +195,21 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
       recipient_name: rec.name, recipient_address: rec.address, recipient_cuit: rec.cuit, recipient_iva: rec.iva,
       place_id: placeId ?? "", customer_id: customerId ?? "", purchase_order_id: oc?.id ?? "",
       register_delivery: !!oc && registerDelivery, save_place: savePlace && !placeId, provisional, date, time, notes, oc_number: oc ? "" : manualOc.trim(),
+      board_id: board && deduct ? board.id : "",
       items: rows.map((x) => ({ description: x.description, quantity: x.quantity, detail: x.detail, unit_price: priced ? x.price : "", purchase_order_item_id: x.purchase_order_item_id ?? "", product_id: x.product_id ?? "" })),
     });
     setSaving(false);
     if (!r.ok) { emitted.current = false; return toast.error(r.error); }
     if (draftId.current) void deleteRemitoDraft(draftId.current);
     toast.success("Remito emitido");
+    const b = r.board;
+    if (b && "error" in b) toast.error(b.error, { duration: 10000 });
+    else if (b) {
+      const fmt = (n: number) => n.toLocaleString("es-AR");
+      if (b.done) toast.success(`Entrega a ${b.place}: ya no falta nada, pasó a Entregadas`, { duration: 10000 });
+      else if (b.matched.length) toast.success(`Descontado de la entrega a ${b.place}: ${b.matched.map((m) => `${m.product} ${fmt(m.before)} − ${fmt(m.minus)} = ${fmt(m.after)}`).join(" · ")}`, { duration: 12000 });
+      if (b.unmatched.length) toast.warning(`No encontré en la entrega: ${b.unmatched.join(", ")}. Revisalo en Entregas.`, { duration: 12000 });
+    }
     router.push(`/remitos/${r.id}?nuevo=1`);
   };
 
@@ -199,6 +228,18 @@ export function RemitoForm({ places, issuer, nowDate, nowTime, initialOc, draft 
   return (
     <div className="grid gap-5 pb-24 xl:grid-cols-[minmax(0,1fr)_460px]">
       <div className="space-y-4">
+        {board && (
+          <Card className="border-brand/40 bg-brand/5 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Remito para la entrega a {board.place}</p>
+                {board.lines.length > 0 && <p className="mt-0.5 text-xs text-fg-muted">Falta llevar: {board.lines.map((l) => `${l.qty.toLocaleString("es-AR")} ${l.product}`).join(" · ")}</p>}
+                <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} className="size-4 accent-[var(--brand)]" /> Al emitir, restar de lo que falta llevar (ej. faltan 2000, remito por 110 → quedan 1890)</label>
+              </div>
+              <button type="button" onClick={() => setBoard(null)} className="text-fg-subtle hover:text-danger" title="No vincular con la entrega"><X className="size-4" /></button>
+            </div>
+          </Card>
+        )}
         {/* Orden de compra */}
         <Card className="p-5">
           <h3 className="mb-3 flex items-center gap-2 text-sm font-bold tracking-wide"><Link2 className="size-4" /> ORDEN DE COMPRA <span className="font-normal text-fg-subtle">(opcional)</span></h3>

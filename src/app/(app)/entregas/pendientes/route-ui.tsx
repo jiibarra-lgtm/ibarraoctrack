@@ -174,7 +174,7 @@ function Entry({ item, canEdit, today }: { item: BoardItem; canEdit: boolean; to
             <Button variant="secondary" className="col-span-2 h-12 text-base sm:col-span-1" loading={busy === "undo"} onClick={() => run("undo", () => setBoardStatus(item.id, "pendiente"), "Volvió a Para llevar")}>{busy !== "undo" && <Undo2 />} No se entregó, volver a Para llevar</Button>
           )}
           <Button variant="secondary" className="h-12 text-base" onClick={() => setEditOpen(true)}><Pencil className="size-5" /> Cambiar</Button>
-          {pending && <Button asChild variant="secondary" className="h-12 text-base"><Link href={ocNumber ? `/remitos?oc=${encodeURIComponent(ocNumber)}` : "/remitos"}><FileText className="size-5" /> Hacer remito</Link></Button>}
+          {pending && <Button asChild variant="secondary" className="h-12 text-base"><Link href={`/remitos?${ocNumber ? `oc=${encodeURIComponent(ocNumber)}&` : ""}entrega=${item.id}`}><FileText className="size-5" /> Hacer remito</Link></Button>}
           {pending && <span className="hidden sm:inline-flex"><RemindMeButton variant="ghost" label="" title={`Llevar a ${item.place}`} notes={item.note ?? undefined}
             link={{ board_id: item.id, order_id: item.orders[0]?.id ?? null, link_path: item.orders[0] ? `/ordenes/${item.orders[0].id}?tab=entregas` : "/entregas/pendientes", link_label: `Entrega: ${item.place}${item.oc_text ? ` · OC ${item.oc_text}` : ""}` }} /></span>}
         </div>

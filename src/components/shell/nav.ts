@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
         tabs: [
           { href: "/ordenes", label: "Órdenes", simple: true },
           { href: "/ordenes/importar", label: "Importar OC", simple: true },
+          { href: "/ordenes/archivo", label: "Archivo del mes", simple: true },
           { href: "/bac", label: "Avisos del BAC" },
           { href: "/correos", label: "Correos" },
           { href: "/correos/seguimiento", label: "Seguimiento de correos" },
